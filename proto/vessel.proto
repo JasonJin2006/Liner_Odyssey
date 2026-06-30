@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package liner_odyssey;
+
+option go_package = "liner_odyssey/proto/vessel";
+
+// 船舶类型
+enum VesselType {
+  ULTRALARGE = 0;      // 超大型 18000+ TEU
+  NEW_PANAMAX = 1;     // 新巴拿马型 12000-17999
+  PANAMAX = 2;         // 巴拿马型 3000-11999
+  SUB_PANAMAX = 3;     // 亚巴拿马型 2000-2999
+  FEEDER = 4;          // 支线型 1000-1999
+  SMALL_FEEDER = 5;    // 小型支线 < 1000
+}
+
+// 船舶状态
+enum VesselStatus {
+  UNKNOWN_VESSEL_STATUS = 0;
+  IN_SERVICE = 1;      // 运营中
+  IN_PORT = 2;         // 在港
+  AT_SEA = 3;          // 在航
+  MAINTENANCE = 4;     // 维修
+}
+
+message Vessel {
+  string imo = 1;
+  string name = 2;
+  VesselType vessel_type = 3;
+  double capacity_teu = 4;
+  double design_speed_knots = 5;
+  double max_speed_knots = 6;
+  double fuel_consumption_at_design = 7;  // 吨/天
+  VesselStatus status = 8;
+  optional string current_port_code = 9;
+  optional double current_lat = 10;
+  optional double current_lon = 11;
+  double current_speed = 12;
+  int32 total_voyages = 13;
+}
+
+message Voyage {
+  string vessel_imo = 1;
+  string route_id = 2;
+  string voyage_number = 3;
+  string departure_port = 4;
+  string arrival_port = 5;
+  double distance_nm = 6;
+  double transit_hours = 7;
+  double loaded_teu = 8;
+  double discharged_teu = 9;
+  bool completed = 10;
+}
+
+message VesselList {
+  repeated Vessel vessels = 1;
+  int32 total = 2;
+}
+
+message VesselQuery {
+  string imo = 1;
+}

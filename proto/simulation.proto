@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package liner_odyssey;
+
+option go_package = "liner_odyssey/proto/simulation";
+
+// 仿真状态
+message SimulationState {
+  string status = 1;           // running, paused, stopped, finished
+  double sim_time_hours = 2;
+  double speed = 3;
+  int32 event_count = 4;
+}
+
+// 仿真事件
+message SimulationEvent {
+  string type = 1;
+  double timestamp = 2;
+  string source = 3;
+  map<string, string> data = 4;
+}
+
+// 仿真服务
+service SimulationService {
+  rpc StartSimulation(SimulationConfig) returns (SimulationState);
+  rpc PauseSimulation(Empty) returns (SimulationState);
+  rpc ResumeSimulation(Empty) returns (SimulationState);
+  rpc StopSimulation(Empty) returns (SimulationState);
+  rpc GetState(Empty) returns (SimulationState);
+  rpc SetSpeed(SpeedRequest) returns (SimulationState);
+  rpc SubscribeEvents(EventSubscription) returns (stream SimulationEvent);
+}
+
+message SimulationConfig {
+  double duration_days = 1;
+  double initial_speed = 2;
+}
+
+message SpeedRequest {
+  double speed = 1;
+}
+
+message EventSubscription {
+  repeated string event_types = 1;  // 空列表 = 所有事件
+}
+
+message Empty {}

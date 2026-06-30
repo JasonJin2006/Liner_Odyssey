@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package liner_odyssey;
+
+option go_package = "liner_odyssey/proto/event";
+
+// 事件类型枚举
+enum EventType {
+  // 生命周期
+  SIM_START = 0;
+  SIM_STOP = 1;
+  SIM_PAUSE = 2;
+  SIM_RESUME = 3;
+  SIM_TICK = 4;
+
+  // 船舶事件
+  VESSEL_DEPART = 10;
+  VESSEL_ARRIVE = 11;
+  VESSEL_AT_SEA = 12;
+  VESSEL_BUNKER = 13;
+
+  // 港口事件
+  PORT_BERTH_ALLOCATED = 20;
+  PORT_BERTH_RELEASED = 21;
+  PORT_CARGO_COMPLETE = 22;
+  PORT_CONGESTION_CHANGE = 23;
+
+  // 货物事件
+  BOOKING_CONFIRMED = 30;
+  BOOKING_CANCELLED = 31;
+  BOOKING_ROLLED = 32;
+
+  // 运营事件
+  SCHEDULE_DEVIATION = 40;
+  DISRUPTION = 41;
+
+  // 运算器事件
+  OPERATOR_REGISTERED = 50;
+  OPERATOR_DECISION = 51;
+}
+
+// 事件消息
+message EventMessage {
+  EventType type = 1;
+  double sim_time = 2;
+  string source = 3;
+  map<string, string> data = 4;
+}
+
+// 事件订阅
+message EventSubscription {
+  repeated EventType types = 1;  // 空列表 = 全部订阅
+}

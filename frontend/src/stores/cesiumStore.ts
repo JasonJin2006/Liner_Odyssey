@@ -1,0 +1,85 @@
+import { create } from 'zustand'
+import type { VesselPosition, PortInfo, RouteSegment, ECAZone } from '../types'
+
+interface CesiumStore {
+  /** Cesium Viewer 实例引用 */
+  viewer: any | null
+  /** 是否已初始化完成 */
+  ready: boolean
+
+  // ---- 叠加层数据 ----
+  vessels: VesselPosition[]
+  ports: PortInfo[]
+  routes: RouteSegment[]
+  ecaZones: ECAZone[]
+
+  // ---- 交互状态 ----
+  selectedEntityId: string | null
+  cameraTrackId: string | null
+  /** 当前聚焦的实体类型: 'vessel' | 'port' | null */
+  focusType: 'vessel' | 'port' | null
+
+  // ---- 图层可见性 ----
+  showVesselLabels: boolean
+  showPortLabels: boolean
+  showRoutes: boolean
+  showECA: boolean
+  showHeatmap: boolean
+
+  // ---- Actions ----
+  setViewer: (v: any) => void
+  setReady: (v: boolean) => void
+  setVessels: (v: VesselPosition[]) => void
+  updateVessel: (id: string, pos: Partial<VesselPosition>) => void
+  setPorts: (p: PortInfo[]) => void
+  setRoutes: (r: RouteSegment[]) => void
+  setEcaZones: (z: ECAZone[]) => void
+
+  setSelectedEntityId: (id: string | null) => void
+  setCameraTrackId: (id: string | null) => void
+  setFocusType: (t: 'vessel' | 'port' | null) => void
+
+  toggleVesselLabels: () => void
+  togglePortLabels: () => void
+  toggleRoutes: () => void
+  toggleECA: () => void
+  toggleHeatmap: () => void
+}
+
+export const useCesiumStore = create<CesiumStore>((set) => ({
+  viewer: null,
+  ready: false,
+  vessels: [],
+  ports: [],
+  routes: [],
+  ecaZones: [],
+  selectedEntityId: null,
+  cameraTrackId: null,
+  focusType: null,
+  showVesselLabels: true,
+  showPortLabels: true,
+  showRoutes: true,
+  showECA: false,
+  showHeatmap: false,
+
+  setViewer: (viewer) => set({ viewer }),
+  setReady: (ready) => set({ ready }),
+  setVessels: (vessels) => set({ vessels }),
+  updateVessel: (id, pos) =>
+    set((s) => ({
+      vessels: s.vessels.map((v) => (v.vesselId === id ? { ...v, ...pos } : v)),
+    })),
+  setPorts: (ports) => set({ ports }),
+  setRoutes: (routes) => set({ routes }),
+  setEcaZones: (ecaZones) => set({ ecaZones }),
+
+  setSelectedEntityId: (selectedEntityId) => set({ selectedEntityId }),
+  setCameraTrackId: (cameraTrackId) => set({ cameraTrackId }),
+  setFocusType: (focusType) => set({ focusType }),
+
+  toggleVesselLabels: () => set((s) => ({ showVesselLabels: !s.showVesselLabels })),
+  togglePortLabels: () => set((s) => ({ showPortLabels: !s.showPortLabels })),
+  toggleRoutes: () => set((s) => ({ showRoutes: !s.showRoutes })),
+  toggleECA: () => set((s) => ({ showECA: !s.showECA })),
+  toggleHeatmap: () => set((s) => ({ showHeatmap: !s.showHeatmap })),
+}))

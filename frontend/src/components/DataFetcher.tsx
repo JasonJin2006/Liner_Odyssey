@@ -1,0 +1,447 @@
+import { useEffect, useRef, useCallback } from 'react'
+import { useSimulationStore } from '../stores/simulationStore'
+import { useAlertStore } from '../stores/alertStore'
+import { useGlobalStore } from '../stores/globalStore'
+import { useVesselStore } from '../stores/vesselStore'
+import { usePortStore } from '../stores/portStore'
+import { useCesiumStore } from '../stores/cesiumStore'
+import { healthApi, simulationApi } from '../api/client'
+import api from '../api/client'
+import type { SimEvent, OptimizationResult, MLPrediction, RouteSegment } from '../types'
+
+const WS_BASE = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/v1/ws`
+
+// 高频事件类型的降频间隔（ms）——避免 SIM_TICK 等高频事件冲垮列表
+const THROTTLED_EVENTS: Record<string, number> = {
+  SIM_TICK: 5000,
+  VESSEL_AT_SEA: 3000,
+}
+
+/**
+ * DataFetcher — 纯数据层组件，不渲染 UI。
+ *
+ * 职责：
+ *  1. 后端健康检查
+ *  2. 仿真状态轮询（状态、时间）
+ *  3. 仿真事件 WebSocket 实时推送 + 降频
+ *  4. 实体列表定期刷新（船舶、港口、航线）
+ *  5. 优化 & ML 结果定期刷新（运行时每 30s）
+ *
+ * 所有数据写入对应的 zustand stores。
+ */
+export default function DataFetcher() {
+  const pollRef = useRef<number | null>(null)
+  const wsRef = useRef<WebSocket | null>(null)
+  const wsReconnectRef = useRef<number | null>(null)
+  const throttledRef = useRef<Record<string, number>>({})
+
+  // ---- simulationStore ----
+  const setOnline = useSimulationStore((s) => s.setOnline)
+  const setStatus = useSimulationStore((s) => s.setStatus)
+  const setSimTime = useSimulationStore((s) => s.setSimTime)
+  const setBackendAvailable = useSimulationStore((s) => s.setBackendAvailable)
+
+  // ---- alertStore ----
+  const addAlert = useAlertStore((s) => s.addAlert)
+
+  // ---- globalStore ----
+  const addSimEvent = useGlobalStore((s) => s.addSimEvent)
+  const setOptimizationResults = useGlobalStore((s) => s.setOptimizationResults)
+  const setMLPredictions = useGlobalStore((s) => s.setMLPredictions)
+  const setAnalysisWorld = useGlobalStore((s) => s.setAnalysisWorld)
+  const setAnalysisLoading = useGlobalStore((s) => s.setAnalysisLoading)
+  const setGlobalStats = (d: any) => useGlobalStore.setState({ globalStats: d })
+
+  // ---- vesselStore ----
+  const setVessels = useVesselStore((s) => s.setVessels)
+
+  // ---- portStore ----
+  const setPorts = usePortStore((s) => s.setPorts)
+
+  // ---- cesiumStore ----
+  const setRoutes = useCesiumStore((s) => s.setRoutes)
+
+  // ============================================================
+  // 转化工具
+  // ============================================================
+
+  const toSimEvent = useCallback((raw: any): SimEvent => ({
+    id: raw.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type: raw.type ?? 'unknown',
+    message: raw.message ?? '',
+    severity: _mapSeverity(raw.severity),
+    time: raw.time ?? raw.real_time ?? new Date().toISOString(),
+    vesselId: raw.vessel_id,
+    portId: raw.port_id,
+    simTimeHours: raw.sim_time_hours,
+    simTimeDays: raw.sim_time_days,
+    source: raw.source,
+    data: raw.data,
+  }), [])
+
+  const _mapSeverity = (s: string): SimEvent['severity'] => {
+    if (s === 'critical' || s === 'error') return s
+    if (s === 'warning') return 'warning'
+    return 'info'
+  }
+
+  /** 检查事件是否需要降频（避免 SIM_TICK 等高频事件淹没列表） */
+  const shouldThrottle = useCallback((type: string): boolean => {
+    const interval = THROTTLED_EVENTS[type]
+    if (!interval) return false
+    const now = Date.now()
+    const last = throttledRef.current[type] ?? 0
+    if (now - last < interval) return true
+    throttledRef.current[type] = now
+    return false
+  }, [])
+
+  /** 安全的数组提取 — 兼容后端返回的各种格式 */
+  const extractArray = (data: any, key?: string): any[] => {
+    if (!data) return []
+    if (Array.isArray(data)) return data
+    if (key && Array.isArray(data[key])) return data[key]
+    for (const k of ['items', 'data', 'results', 'records', 'vessels', 'ports', 'routes']) {
+      if (Array.isArray(data[k])) return data[k]
+    }
+    return []
+  }
+
+  // ============================================================
+  // WebSocket 实时事件连接
+  // ============================================================
+
+  const connectWebSocket = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return
+
+    try {
+      const ws = new WebSocket(WS_BASE)
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        addAlert('info', 'WebSocket 实时事件连接已建立')
+      }
+
+      ws.onmessage = (event) => {
+        try {
+          const raw = JSON.parse(event.data)
+          // 跳过 ping/pong 等非事件消息
+          if (!raw.type || raw.type === 'pong') return
+
+          // 对高频事件降频
+          if (shouldThrottle(raw.type)) return
+
+          addSimEvent(toSimEvent(raw))
+        } catch {
+          // JSON 解析失败，忽略
+        }
+      }
+
+      ws.onclose = () => {
+        wsRef.current = null
+        // 自动重连（5 秒后）
+        wsReconnectRef.current = window.setTimeout(() => {
+          connectWebSocket()
+        }, 5000)
+      }
+
+      ws.onerror = () => {
+        // onclose 会随后触发，不需要额外处理
+      }
+    } catch {
+      // 连接失败，5 秒后重试
+      wsReconnectRef.current = window.setTimeout(() => {
+        connectWebSocket()
+      }, 5000)
+    }
+  }, [addAlert, toSimEvent, shouldThrottle])
+
+  const disconnectWebSocket = useCallback(() => {
+    if (wsReconnectRef.current) {
+      clearTimeout(wsReconnectRef.current)
+      wsReconnectRef.current = null
+    }
+    if (wsRef.current) {
+      wsRef.current.onclose = null
+      wsRef.current.close()
+      wsRef.current = null
+    }
+  }, [])
+
+  // ============================================================
+  // 核心轮询
+  // ============================================================
+
+  const poll = useCallback(async () => {
+    try {
+      // --- 并行: 仿真状态 + 统计 ---
+      const [stateRes, statsRes] = await Promise.all([
+        simulationApi.getState(),
+        api.get('/statistics/global').catch(() => ({ data: null })),
+      ])
+
+      // 实体列表（容忍失败）
+      const [vesselListRes, portListRes, routeListRes] = await Promise.all([
+        api.get('/vessels').catch(() => ({ data: null })),
+        api.get('/ports').catch(() => ({ data: null })),
+        api.get('/routes').catch(() => ({ data: null })),
+      ])
+
+      // ---- 1. 仿真状态 ----
+      const d = stateRes.data
+      setStatus(d?.status ?? 'stopped')
+      if (d?.sim_time) {
+        setSimTime({
+          hours: d.sim_time.hours ?? 0,
+          days: d.sim_time.days ?? 0,
+          speed: d.sim_time.speed ?? 1,
+        })
+      }
+      setBackendAvailable(true)
+
+      // 我们不在此处通过轮询拉取事件 —— 事件通过 WebSocket 实时推送
+      // 轮询仅拉取 REST 事件作为初始化历史
+      // 但仅在 WS 未连接或列表为空时做一次
+      // 注：历史事件由引擎启动时的事件填充
+
+      const vesselData = extractArray(vesselListRes?.data, 'vessels')
+      const portData = extractArray(portListRes?.data, 'ports')
+      const routeData = extractArray(routeListRes?.data, 'routes')
+      const portByCode = new Map(
+        portData.map((p: any) => [
+          p.port_id ?? p.id ?? p.code,
+          {
+            longitude: p.longitude ?? p.position?.longitude ?? 0,
+            latitude: p.latitude ?? p.position?.latitude ?? 0,
+            name: p.name ?? '',
+          },
+        ]),
+      )
+
+      // ---- 3. 船舶 ----
+      const normalizedVessels = vesselData.map((v: any) => {
+        const currentPort = v.current_port_code ? portByCode.get(v.current_port_code) : null
+        const longitude = v.current_lon ?? v.position?.longitude ?? currentPort?.longitude ?? 0
+        const latitude = v.current_lat ?? v.position?.latitude ?? currentPort?.latitude ?? 0
+        const speed = v.current_speed ?? v.speed ?? v.design_speed_knots ?? 0
+        const status = String(v.status ?? 'unknown').toLowerCase()
+
+        return {
+          id: v.vessel_id ?? v.id ?? v.imo,
+          name: v.name ?? '',
+          type: v.type ?? v.vessel_type ?? '',
+          capacity: v.capacity ?? v.capacity_teu ?? 0,
+          speed,
+          fuelConsumption: v.fuel_consumption ?? v.fuel_consumption_at_design ?? 0,
+          status,
+          position: {
+            longitude,
+            latitude,
+            heading: v.heading ?? v.position?.heading ?? 0,
+          },
+          voyage: v.voyage ?? v.current_port_code ?? '',
+          eta: v.eta ?? '',
+          fuelLevel: v.fuel_level ?? 0,
+        }
+      })
+
+      setVessels(
+        normalizedVessels,
+      )
+      useCesiumStore.getState().setVessels(
+        normalizedVessels.map((v: any) => ({
+          vesselId: v.id,
+          name: v.name ?? '',
+          status: v.status ?? 'unknown',
+          longitude: v.position.longitude,
+          latitude: v.position.latitude,
+          heading: v.position.heading,
+          speed: v.speed,
+        })),
+      )
+
+      // ---- 4. 港口 ----
+      setPorts(
+        portData.map((p: any) => ({
+          id: p.port_id ?? p.id ?? p.code,
+          name: p.name ?? '',
+          region: p.region ?? '',
+          position: {
+            longitude: p.longitude ?? p.position?.longitude ?? 0,
+            latitude: p.latitude ?? p.position?.latitude ?? 0,
+          },
+          congestion: p.congestion_factor ?? p.congestion ?? 0,
+          berthUtilization: p.berth_utilization ?? 0,
+          waitingVessels: p.waiting_vessels ?? 0,
+          status: p.status ?? 'active',
+        })),
+      )
+      // ---- 4b. Cesium港口数据（PortInfo 格式，带平展的 lat/lng） ----
+      // cesiumStore.ports 需要的是 PortInfo[]，和 portStore 不同格式
+      const cesiumPorts = portData.map((p: any) => ({
+        id: p.port_id ?? p.id ?? p.code,
+        name: p.name ?? '',
+        longitude: p.longitude ?? p.position?.longitude ?? 0,
+        latitude: p.latitude ?? p.position?.latitude ?? 0,
+        region: p.region ?? '',
+        congestion: p.congestion_factor ?? p.congestion ?? 0,
+        vesselsAtBerth: p.total_berths ?? p.vesselsAtBerth ?? 0,
+      }))
+      useCesiumStore.getState().setPorts(cesiumPorts)
+
+      // ---- 5. 航线 ----
+      const routeSegments = routeData
+        .map((r: any) => {
+          if (Array.isArray(r.waypoints) && r.waypoints.length >= 2) {
+            return {
+              id: r.id,
+              fromPort: r.fromPort ?? r.rotation?.[0] ?? '',
+              toPort: r.toPort ?? r.rotation?.[r.rotation.length - 1] ?? '',
+              waypoints: r.waypoints,
+              active: r.active ?? true,
+            }
+          }
+
+          const rotation = Array.isArray(r.rotation) ? r.rotation : []
+          const waypoints = rotation
+            .map((code: string) => portByCode.get(code))
+            .filter(Boolean)
+            .map((p: any) => [p.longitude, p.latitude])
+
+          if (waypoints.length < 2) return null
+
+          return {
+            id: r.id,
+            fromPort: rotation[0] ?? '',
+            toPort: rotation[rotation.length - 1] ?? '',
+            waypoints,
+            active: true,
+          }
+        })
+        .filter((route: RouteSegment | null): route is RouteSegment => route !== null)
+      setRoutes(routeSegments)
+
+      // ---- 6. 全局统计 ----
+      if (statsRes?.data) setGlobalStats(statsRes.data)
+
+      const running = d?.status === 'running'
+      pollRef.current = window.setTimeout(poll, running ? 1000 : 5000)
+    } catch {
+      pollRef.current = window.setTimeout(poll, 5000)
+    }
+  }, [
+    setStatus, setSimTime, setBackendAvailable,
+    setVessels, setPorts, setRoutes,
+  ])
+
+  // ============================================================
+  // 优化 & ML — 每隔 30 秒刷新一次（仿真运行时）
+  // ============================================================
+
+  const analysisPollRef = useRef<number | null>(null)
+
+  const fetchAnalysis = useCallback(async () => {
+    setAnalysisLoading(true)
+    try {
+      const [optRes, mlRes] = await Promise.all([
+        api.get('/optimization/results').catch(() => ({ data: null })),
+        api.get('/ml/predictions').catch(() => ({ data: null })),
+      ])
+
+      // 优化结果映射
+      if (optRes?.data?.results) {
+        const results: OptimizationResult[] = optRes.data.results.map((r: any) => ({
+          problem: r.problem ?? r.name ?? 'unknown',
+          status: r.status ?? 'registered',
+          objective: typeof r.objective === 'number' || typeof r.objective === 'string' ? r.objective : 0,
+          timestamp: r.timestamp ?? new Date().toISOString(),
+          variables: r.variables ?? {},
+          description: r.description ?? '',
+          parameters: r.parameters ?? [],
+          success: r.success,
+          message: r.message,
+          runnable: r.runnable,
+          solver: r.solver,
+          world_model: r.world_model,
+          world_scope: r.world_scope,
+          objective_description: r.objective_description,
+          simulation_inputs: r.simulation_inputs,
+        }))
+        setOptimizationResults(results)
+      }
+      if (optRes?.data?.world) setAnalysisWorld(optRes.data.world)
+
+      // ML 预测映射
+      if (mlRes?.data?.predictions) {
+        const predictions: MLPrediction[] = mlRes.data.predictions.map((p: any) => ({
+          predictor: p.predictor ?? p.name ?? 'unknown',
+          prediction: typeof p.prediction === 'number' ? p.prediction : 0,
+          confidence: typeof p.confidence === 'number' ? p.confidence : 0.5,
+          timestamp: p.timestamp ?? new Date().toISOString(),
+          features: p.features ?? {},
+          description: p.description ?? '',
+          success: p.success,
+          message: p.message,
+          runnable: p.runnable,
+          world_model: p.world_model,
+          world_scope: p.world_scope,
+          predictions: p.predictions,
+          task: p.task,
+          feature_importance: p.feature_importance,
+          model_info: p.model_info,
+        }))
+        setMLPredictions(predictions)
+      }
+      if (mlRes?.data?.world) setAnalysisWorld(mlRes.data.world)
+    } finally {
+      setAnalysisLoading(false)
+    }
+  }, [setOptimizationResults, setMLPredictions, setAnalysisWorld, setAnalysisLoading])
+
+  // ============================================================
+  // 初始化
+  // ============================================================
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function init() {
+      try {
+        await healthApi.check()
+        if (cancelled) return
+        setOnline(true)
+        setBackendAvailable(true)
+        addAlert('info', '后端连接成功')
+
+        // 启动 REST 轮询
+        poll()
+
+        // 连接 WebSocket 实时事件
+        connectWebSocket()
+
+        // 首次获取分析数据
+        fetchAnalysis()
+
+        // 设置分析数据定期轮询（每 30 秒，无论运行状态）
+        analysisPollRef.current = window.setInterval(fetchAnalysis, 30000)
+      } catch {
+        if (cancelled) return
+        setOnline(false)
+        addAlert('error', '后端服务不可用')
+      }
+    }
+
+    init()
+    return () => {
+      cancelled = true
+      if (pollRef.current) clearTimeout(pollRef.current)
+      if (analysisPollRef.current) clearInterval(analysisPollRef.current)
+      disconnectWebSocket()
+    }
+  }, [
+    addAlert, setOnline, setBackendAvailable,
+    poll, connectWebSocket, disconnectWebSocket, fetchAnalysis,
+  ])
+
+  return null
+}
