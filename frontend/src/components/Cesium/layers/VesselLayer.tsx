@@ -50,36 +50,44 @@ export default function VesselLayer() {
         : atSea
           ? Color.fromCssColorString('#44ff88')
           : Color.fromCssColorString('#60a5fa')
+      const pointColor = color.withAlpha(selected ? 0.98 : 0.84)
+      const outlineColor = Color.fromCssColorString(selected ? '#fef08a' : '#e5f6ff').withAlpha(selected ? 1 : 0.78)
 
       if (existing) {
         ;(existing.position as any).setValue(pos)
         if (existing.point) {
-          ;(existing.point as any).pixelSize = selected ? 18 : 13
-          ;(existing.point as any).color = color
+          ;(existing.point as any).pixelSize = selected ? 12 : 8
+          ;(existing.point as any).color = pointColor
+          ;(existing.point as any).outlineColor = outlineColor
+          ;(existing.point as any).outlineWidth = selected ? 2 : 1
         }
         if (existing.label) {
           ;(existing.label as any).text = showVesselLabels ? v.name : ''
+          ;(existing.label as any).font = selected ? '12px sans-serif' : '10px sans-serif'
         }
       } else {
         const entity = entities.add({
           id: `vessel-${v.id}`,
           position: pos,
           point: {
-            pixelSize: selected ? 18 : 13,
-            color,
-            outlineColor: Color.fromCssColorString('#003311'),
-            outlineWidth: 2,
+            pixelSize: selected ? 12 : 8,
+            color: pointColor,
+            outlineColor,
+            outlineWidth: selected ? 2 : 1,
           },
           label: {
             text: showVesselLabels ? v.name : '',
-            font: '11px sans-serif',
+            font: selected ? '12px sans-serif' : '10px sans-serif',
             fillColor: Color.fromCssColorString('#ffffff'),
-            outlineColor: Color.fromCssColorString('#000000'),
-            outlineWidth: 1,
+            outlineColor: Color.fromCssColorString('#03121f'),
+            outlineWidth: 3,
             style: LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
-            pixelOffset: new Cartesian2(0, -12),
+            pixelOffset: new Cartesian2(0, -10),
+            backgroundColor: Color.fromCssColorString('#04111d').withAlpha(0.52),
+            showBackground: true,
+            backgroundPadding: new Cartesian2(5, 3),
           },
         })
         entityRefs.current.set(v.id, entity)

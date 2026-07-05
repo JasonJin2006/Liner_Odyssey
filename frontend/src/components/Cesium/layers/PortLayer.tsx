@@ -39,10 +39,10 @@ const DEFAULT_COLOR = '#78909c'
 
 /** 根据泊位数决定色点大小 */
 function getPointSize(totalBerths: number): number {
-  if (totalBerths >= 15) return 22
-  if (totalBerths >= 8) return 18
-  if (totalBerths >= 4) return 15
-  return 13
+  if (totalBerths >= 15) return 12
+  if (totalBerths >= 8) return 10
+  if (totalBerths >= 4) return 8
+  return 7
 }
 
 export default function PortLayer() {
@@ -81,17 +81,21 @@ export default function PortLayer() {
         : p.congestion >= 1.2
           ? '#f59e0b'
           : (REGION_COLORS[p.region] ?? DEFAULT_COLOR)
-      const pointSize = selected ? getPointSize(p.vesselsAtBerth) + 5 : getPointSize(p.vesselsAtBerth)
+      const pointSize = selected ? getPointSize(p.vesselsAtBerth) + 3 : getPointSize(p.vesselsAtBerth)
+      const pointColor = Color.fromCssColorString(congestionColor).withAlpha(selected ? 0.98 : 0.86)
+      const outlineColor = Color.fromCssColorString(selected ? '#fef08a' : '#e5f6ff').withAlpha(selected ? 1 : 0.88)
 
       if (existing) {
         ;(existing.position as any).setValue(pos)
         if (existing.point) {
           ;(existing.point as any).pixelSize = pointSize
-          ;(existing.point as any).color = Color.fromCssColorString(congestionColor)
-          ;(existing.point as any).outlineColor = Color.fromCssColorString(selected ? '#fef08a' : '#ffffff')
+          ;(existing.point as any).color = pointColor
+          ;(existing.point as any).outlineColor = outlineColor
+          ;(existing.point as any).outlineWidth = selected ? 2 : 1
         }
         if (existing.label) {
           ;(existing.label as any).text = showPortLabels ? p.name : ''
+          ;(existing.label as any).font = selected ? '12px "Microsoft YaHei", sans-serif' : '10px "Microsoft YaHei", sans-serif'
         }
       } else {
         const entity = entities.add({
@@ -99,22 +103,25 @@ export default function PortLayer() {
           position: pos,
           point: {
             pixelSize: pointSize,
-            color: Color.fromCssColorString(congestionColor),
-            outlineColor: Color.fromCssColorString(selected ? '#fef08a' : '#ffffff'),
-            outlineWidth: 2,
-            scaleByDistance: new NearFarScalar(5.0e6, 1.2, 2.5e7, 0.65),
+            color: pointColor,
+            outlineColor,
+            outlineWidth: selected ? 2 : 1,
+            scaleByDistance: new NearFarScalar(4.0e6, 1.0, 2.2e7, 0.42),
           },
           label: {
             text: showPortLabels ? p.name : '',
-            font: '11px "Microsoft YaHei", sans-serif',
+            font: selected ? '12px "Microsoft YaHei", sans-serif' : '10px "Microsoft YaHei", sans-serif',
             fillColor: Color.fromCssColorString('#ffffff'),
-            outlineColor: Color.fromCssColorString('#000000'),
-            outlineWidth: 2,
+            outlineColor: Color.fromCssColorString('#03121f'),
+            outlineWidth: 3,
             style: LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
-            pixelOffset: new Cartesian2(0, -18),
-            scaleByDistance: new NearFarScalar(5.0e6, 1.0, 2.5e7, 0.35),
+            pixelOffset: new Cartesian2(0, -14),
+            backgroundColor: Color.fromCssColorString('#04111d').withAlpha(0.56),
+            showBackground: true,
+            backgroundPadding: new Cartesian2(5, 3),
+            scaleByDistance: new NearFarScalar(4.0e6, 1.0, 2.2e7, 0.28),
           },
         })
 

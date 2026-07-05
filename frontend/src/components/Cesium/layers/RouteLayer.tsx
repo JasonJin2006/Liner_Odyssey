@@ -73,6 +73,7 @@ export default function RouteLayer() {
         if (labelEntity.label) {
           ;(labelEntity.label as any).text = route.name ?? route.id
           ;(labelEntity.label as any).fillColor = selected ? Color.fromCssColorString('#fef08a') : Color.WHITE
+          ;(labelEntity.label as any).font = selected ? '12px sans-serif' : '10px sans-serif'
         }
         continue
       }
@@ -99,14 +100,17 @@ export default function RouteLayer() {
         position: Cartesian3.fromDegrees(labelLng, labelLat, 120000),
         label: {
           text: route.name ?? route.id,
-          font: '11px sans-serif',
+          font: selected ? '12px sans-serif' : '10px sans-serif',
           fillColor: selected ? Color.fromCssColorString('#fef08a') : Color.WHITE,
-          outlineColor: Color.BLACK,
-          outlineWidth: 2,
+          outlineColor: Color.fromCssColorString('#03121f'),
+          outlineWidth: 3,
           style: LabelStyle.FILL_AND_OUTLINE,
           verticalOrigin: VerticalOrigin.BOTTOM,
           horizontalOrigin: HorizontalOrigin.CENTER,
           pixelOffset: new Cartesian2(0, -8),
+          backgroundColor: Color.fromCssColorString('#04111d').withAlpha(0.48),
+          showBackground: true,
+          backgroundPadding: new Cartesian2(5, 3),
         },
       })
 
