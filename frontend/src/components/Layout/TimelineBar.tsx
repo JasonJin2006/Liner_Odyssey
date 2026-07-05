@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useSimulationStore } from '../../stores/simulationStore'
 import { useAlertStore } from '../../stores/alertStore'
 import { simulationApi } from '../../api/client'
@@ -19,10 +19,25 @@ const BTN_STYLE_BASE: React.CSSProperties = {
 export default function TimelineBar() {
   const { status, simTime, online, setStatus, setSimTime } = useSimulationStore()
   const addAlert = useAlertStore((s) => s.addAlert)
+  const [pendingAction, setPendingAction] = useState<'start' | 'pause' | 'stop' | 'speed' | null>(null)
+  const pendingActionRef = useRef<typeof pendingAction>(null)
 
-  const busy = !online || status === 'finished'
+  const controlsLocked = !online || status === 'finished' || pendingAction !== null
+
+  const beginAction = useCallback((action: NonNullable<typeof pendingAction>) => {
+    if (pendingActionRef.current) return false
+    pendingActionRef.current = action
+    setPendingAction(action)
+    return true
+  }, [])
+
+  const endAction = useCallback(() => {
+    pendingActionRef.current = null
+    setPendingAction(null)
+  }, [])
 
   const handleStart = useCallback(async () => {
+    if (!online || !beginAction('start')) return
     try {
       const res = await simulationApi.start()
       const d = res.data
@@ -37,10 +52,13 @@ export default function TimelineBar() {
       addAlert('info', '仿真启动')
     } catch {
       addAlert('error', '仿真启动失败')
+    } finally {
+      endAction()
     }
-  }, [addAlert, setStatus, setSimTime])
+  }, [addAlert, beginAction, endAction, online, setStatus, setSimTime])
 
   const handlePauseResume = useCallback(async () => {
+    if (!online || !beginAction('pause')) return
     try {
       const res =
         status === 'running'
@@ -61,10 +79,13 @@ export default function TimelineBar() {
       )
     } catch {
       addAlert('error', '操作失败')
+    } finally {
+      endAction()
     }
-  }, [status, addAlert, setStatus, setSimTime])
+  }, [status, addAlert, beginAction, endAction, online, setStatus, setSimTime])
 
   const handleStop = useCallback(async () => {
+    if (!online || status === 'stopped' || !beginAction('stop')) return
     try {
       await simulationApi.stop()
       setStatus('stopped')
@@ -72,20 +93,25 @@ export default function TimelineBar() {
       addAlert('info', '仿真停止')
     } catch {
       addAlert('error', '停止失败')
+    } finally {
+      endAction()
     }
-  }, [addAlert, setStatus, setSimTime])
+  }, [addAlert, beginAction, endAction, online, setStatus, setSimTime, status])
 
   const handleSpeed = useCallback(
     async (speed: number) => {
+      if (!online || status === 'finished' || !beginAction('speed')) return
       try {
         await simulationApi.setSpeed(speed)
         setSimTime({ ...simTime, speed })
         addAlert('info', `速度: ${speed}x`)
       } catch {
         addAlert('error', '设置速度失败')
+      } finally {
+        endAction()
       }
     },
-    [simTime, addAlert, setSimTime],
+    [simTime, addAlert, beginAction, endAction, online, setSimTime, status],
   )
 
   return (
@@ -127,7 +153,7 @@ export default function TimelineBar() {
         <button
           key={s}
           onClick={() => handleSpeed(s)}
-          disabled={busy}
+          disabled={controlsLocked}
           style={{
             ...BTN_STYLE_BASE,
             background:
@@ -137,8 +163,8 @@ export default function TimelineBar() {
             borderColor:
               simTime.speed === s ? 'rgba(101,218,232,0.72)' : 'rgba(137,200,210,0.16)',
             color: simTime.speed === s ? '#eaffff' : '#7f96a3',
-            opacity: busy ? 0.4 : 1,
-            cursor: busy ? 'not-allowed' : 'pointer',
+            opacity: controlsLocked ? 0.4 : 1,
+            cursor: controlsLocked ? 'not-allowed' : 'pointer',
             boxShadow: simTime.speed === s ? '0 0 16px rgba(70,190,210,0.22)' : 'none',
           }}
         >
@@ -149,17 +175,17 @@ export default function TimelineBar() {
       {/* 启动 / 暂停 */}
       <button
         onClick={status === 'running' || status === 'paused' ? handlePauseResume : handleStart}
-        disabled={busy && status !== 'paused'}
+        disabled={controlsLocked}
         style={{
           borderRadius: 8,
           width: 32,
           height: 32,
           cursor:
-            busy && status !== 'paused' ? 'not-allowed' : 'pointer',
+            controlsLocked ? 'not-allowed' : 'pointer',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: busy && status !== 'paused' ? 0.3 : 1,
+          opacity: controlsLocked ? 0.3 : 1,
           background:
             status === 'running'
               ? 'rgba(232,180,74,0.16)'
@@ -187,16 +213,16 @@ export default function TimelineBar() {
       {/* 停止 */}
       <button
         onClick={handleStop}
-        disabled={status === 'stopped'}
+        disabled={controlsLocked || status === 'stopped'}
         style={{
           borderRadius: 8,
           width: 32,
           height: 32,
-          cursor: status === 'stopped' ? 'not-allowed' : 'pointer',
+          cursor: controlsLocked || status === 'stopped' ? 'not-allowed' : 'pointer',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: status === 'stopped' ? 0.3 : 1,
+          opacity: controlsLocked || status === 'stopped' ? 0.3 : 1,
           background:
             status === 'running' || status === 'paused'
               ? 'rgba(239,92,97,0.14)'
