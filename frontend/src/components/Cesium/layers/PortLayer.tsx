@@ -102,7 +102,6 @@ export default function PortLayer() {
             color: Color.fromCssColorString(congestionColor),
             outlineColor: Color.fromCssColorString(selected ? '#fef08a' : '#ffffff'),
             outlineWidth: 2,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
             scaleByDistance: new NearFarScalar(5.0e6, 1.2, 2.5e7, 0.65),
           },
           label: {
@@ -115,7 +114,6 @@ export default function PortLayer() {
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
             pixelOffset: new Cartesian2(0, -18),
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
             scaleByDistance: new NearFarScalar(5.0e6, 1.0, 2.5e7, 0.35),
           },
         })

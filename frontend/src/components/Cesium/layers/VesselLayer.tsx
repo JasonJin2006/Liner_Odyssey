@@ -69,7 +69,6 @@ export default function VesselLayer() {
             color,
             outlineColor: Color.fromCssColorString('#003311'),
             outlineWidth: 2,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
             text: showVesselLabels ? v.name : '',
@@ -81,7 +80,6 @@ export default function VesselLayer() {
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
             pixelOffset: new Cartesian2(0, -12),
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
         })
         entityRefs.current.set(v.id, entity)

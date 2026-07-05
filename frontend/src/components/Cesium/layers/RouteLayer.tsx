@@ -107,7 +107,6 @@ export default function RouteLayer() {
           verticalOrigin: VerticalOrigin.BOTTOM,
           horizontalOrigin: HorizontalOrigin.CENTER,
           pixelOffset: new Cartesian2(0, -8),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
       })
 
