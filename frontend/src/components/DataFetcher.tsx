@@ -148,7 +148,59 @@ export default function DataFetcher() {
           // 对高频事件降频
           if (shouldThrottle(raw.type)) return
 
-          addSimEvent(toSimEvent(raw))
+          const simEvent = toSimEvent(raw)
+          addSimEvent(simEvent)
+
+          const eventData = raw.data ?? {}
+          if (raw.type === 'VESSEL_AT_SEA' && simEvent.vesselId) {
+            const longitude = eventData.longitude ?? eventData.lon
+            const latitude = eventData.latitude ?? eventData.lat
+            if (typeof longitude === 'number' && typeof latitude === 'number') {
+              const patch = {
+                speed: eventData.speed ?? 0,
+                status: 'at_sea',
+                position: {
+                  longitude,
+                  latitude,
+                  heading: eventData.heading ?? 0,
+                },
+              }
+              useVesselStore.getState().updateVessel(simEvent.vesselId, patch)
+              useCesiumStore.getState().updateVessel(simEvent.vesselId, {
+                longitude,
+                latitude,
+                speed: eventData.speed ?? 0,
+                heading: eventData.heading ?? 0,
+                status: 'at_sea',
+              })
+            }
+          }
+
+          if ((raw.type === 'VESSEL_ARRIVE' || raw.type === 'VESSEL_DEPART') && simEvent.vesselId) {
+            useVesselStore.getState().updateVessel(simEvent.vesselId, {
+              status: raw.type === 'VESSEL_ARRIVE' ? 'in_port' : 'at_sea',
+              voyage: eventData.port_code ?? eventData.destination_port ?? '',
+            })
+            useCesiumStore.getState().updateVessel(simEvent.vesselId, {
+              status: raw.type === 'VESSEL_ARRIVE' ? 'in_port' : 'at_sea',
+            })
+          }
+
+          if (raw.type === 'PORT_CONGESTION_CHANGE' && simEvent.portId) {
+            const congestion = eventData.congestion_factor ?? eventData.congestion
+            if (typeof congestion === 'number') {
+              usePortStore.getState().updatePort(simEvent.portId, {
+                congestion,
+                status: congestion > 1.5 ? 'congested' : 'active',
+              })
+              const state = useCesiumStore.getState()
+              state.setPorts(state.ports.map((port) => (
+                port.id === simEvent.portId
+                  ? { ...port, congestion }
+                  : port
+              )))
+            }
+          }
         } catch {
           // JSON 解析失败，忽略
         }
@@ -307,14 +359,15 @@ export default function DataFetcher() {
       useCesiumStore.getState().setPorts(cesiumPorts)
 
       // ---- 5. 航线 ----
-      const routeSegments = routeData
-        .map((r: any) => {
+      const routeSegments: RouteSegment[] = routeData
+        .map((r: any): RouteSegment | null => {
           if (Array.isArray(r.waypoints) && r.waypoints.length >= 2) {
             return {
               id: r.id,
+              name: r.name,
               fromPort: r.fromPort ?? r.rotation?.[0] ?? '',
               toPort: r.toPort ?? r.rotation?.[r.rotation.length - 1] ?? '',
-              waypoints: r.waypoints,
+              waypoints: r.waypoints.map(([lng, lat]: [number, number]) => [lng, lat]),
               active: r.active ?? true,
             }
           }
@@ -323,12 +376,13 @@ export default function DataFetcher() {
           const waypoints = rotation
             .map((code: string) => portByCode.get(code))
             .filter(Boolean)
-            .map((p: any) => [p.longitude, p.latitude])
+            .map((p: any): [number, number] => [p.longitude, p.latitude])
 
           if (waypoints.length < 2) return null
 
           return {
             id: r.id,
+            name: r.name,
             fromPort: rotation[0] ?? '',
             toPort: rotation[rotation.length - 1] ?? '',
             waypoints,

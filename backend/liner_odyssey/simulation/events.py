@@ -97,7 +97,7 @@ class SimulationEvent:
             "sim_time_hours": round(self.timestamp, 2),
             "sim_time_days": round(self.timestamp / 24, 2),
             "source": self.source,
-            "vessel_id": self.data.get("vessel_id") or self.data.get("imo"),
+            "vessel_id": self.data.get("vessel_id") or self.data.get("vessel_imo") or self.data.get("imo"),
             "port_id": self.data.get("port_id") or self.data.get("port_code"),
             "data": self.data,
         }

@@ -1,13 +1,15 @@
 import { useVesselStore } from '../../stores/vesselStore'
 import { usePortStore } from '../../stores/portStore'
 import { useGlobalStore } from '../../stores/globalStore'
+import { useCesiumStore } from '../../stores/cesiumStore'
 
 export default function DetailsTab() {
   const { inspectedVessel } = useVesselStore()
   const { inspectedPort } = usePortStore()
+  const selectedEntity = useCesiumStore((s) => s.selectedEntity)
   const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
 
-  if (!inspectedVessel && !inspectedPort) {
+  if (!inspectedVessel && !inspectedPort && !selectedEntity) {
     return (
       <div>
         <div style={{ color: '#8899bb', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>
@@ -103,6 +105,48 @@ export default function DetailsTab() {
             <DetailRow label="拥堵指数" value={`${(inspectedPort.congestion * 100).toFixed(0)}%`} />
             <DetailRow label="泊位利用率" value={`${(inspectedPort.berthUtilization * 100).toFixed(0)}%`} />
             <DetailRow label="等待船舶" value={`${inspectedPort.waitingVessels}`} />
+          </div>
+        </div>
+      )}
+
+      {selectedEntity?.type === 'route' && (
+        <div
+          style={{
+            background: 'rgba(56,189,248,0.06)',
+            border: '1px solid rgba(56,189,248,0.16)',
+            borderRadius: 8,
+            padding: 12,
+            marginTop: inspectedVessel || inspectedPort ? 8 : 0,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span style={{ color: '#eef', fontSize: 14, fontWeight: 'bold' }}>
+              {selectedEntity.title}
+            </span>
+            <span
+              style={{
+                fontSize: 10,
+                padding: '2px 6px',
+                borderRadius: 4,
+                background: selectedEntity.data.active ? 'rgba(68,255,136,0.15)' : 'rgba(148,163,184,0.13)',
+                color: selectedEntity.data.active ? '#44ff88' : '#94a3b8',
+              }}
+            >
+              {selectedEntity.data.active ? '活跃' : '停用'}
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px', fontSize: 12 }}>
+            <DetailRow label="起点" value={String(selectedEntity.data.fromPort ?? '-')} />
+            <DetailRow label="终点" value={String(selectedEntity.data.toPort ?? '-')} />
+            <DetailRow label="航路点" value={`${selectedEntity.data.waypoints ?? 0}`} />
+            <DetailRow
+              label="利用率"
+              value={
+                typeof selectedEntity.data.utilization === 'number'
+                  ? `${(selectedEntity.data.utilization * 100).toFixed(0)}%`
+                  : '-'
+              }
+            />
           </div>
         </div>
       )}

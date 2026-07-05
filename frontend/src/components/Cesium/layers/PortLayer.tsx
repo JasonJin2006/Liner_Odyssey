@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useCesiumStore } from '../../../stores/cesiumStore'
 import { usePortStore } from '../../../stores/portStore'
+import { useVesselStore } from '../../../stores/vesselStore'
 import { useGlobalStore } from '../../../stores/globalStore'
 import {
   Cartesian3,
@@ -45,36 +46,21 @@ function getPointSize(totalBerths: number): number {
 }
 
 export default function PortLayer() {
-  const { viewer, ready, showPortLabels } = useCesiumStore()
+  const { viewer, ready, showPortLabels, selectedEntity, selectEntity } = useCesiumStore()
   const ports = useCesiumStore((s) => s.ports)
   const portDetails = usePortStore((s) => s.ports)
   const selectPort = usePortStore((s) => s.selectPort)
   const inspectPort = usePortStore((s) => s.inspectPort)
+  const inspectVessel = useVesselStore((s) => s.inspectVessel)
   const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
   const setRightPanelOpen = useGlobalStore((s) => s.setRightPanelOpen)
   const entityRefs = useRef<Map<string, Entity>>(new Map())
 
-  // 调试：数据流监控
-  useEffect(() => {
-    console.log(`[PortLayer] ready=${ready} viewer=${!!viewer} ports=${ports.length}`)
-    if (ports.length > 0) {
-      console.log('[PortLayer] 首批港口样例:', ports.slice(0, 2))
-    }
-  })
-
   // 核心渲染
   useEffect(() => {
-    if (!viewer || !ready) {
-      console.log('[PortLayer] 跳过渲染: viewer 未就绪')
-      return
-    }
-    if (ports.length === 0) {
-      console.log('[PortLayer] 无港口数据')
-      return
-    }
+    if (!viewer || !ready || ports.length === 0) return
 
     const entities = viewer.entities
-    console.log(`[PortLayer] 开始渲染 ${ports.length} 个港口...`)
 
     // 清理废弃实体
     const currentIds = new Set(ports.map((p) => p.id))
@@ -86,27 +72,35 @@ export default function PortLayer() {
     }
 
     // 创建/更新港口实体
-    let addedCount = 0
     for (const p of ports) {
       const existing = entityRefs.current.get(p.id)
       const pos = Cartesian3.fromDegrees(p.longitude, p.latitude, 0)
+      const selected = selectedEntity?.type === 'port' && selectedEntity.id === p.id
+      const congestionColor = p.congestion >= 1.5
+        ? '#ef4444'
+        : p.congestion >= 1.2
+          ? '#f59e0b'
+          : (REGION_COLORS[p.region] ?? DEFAULT_COLOR)
+      const pointSize = selected ? getPointSize(p.vesselsAtBerth) + 5 : getPointSize(p.vesselsAtBerth)
 
       if (existing) {
         ;(existing.position as any).setValue(pos)
+        if (existing.point) {
+          ;(existing.point as any).pixelSize = pointSize
+          ;(existing.point as any).color = Color.fromCssColorString(congestionColor)
+          ;(existing.point as any).outlineColor = Color.fromCssColorString(selected ? '#fef08a' : '#ffffff')
+        }
         if (existing.label) {
           ;(existing.label as any).text = showPortLabels ? p.name : ''
         }
       } else {
-        const regionColor = REGION_COLORS[p.region] ?? DEFAULT_COLOR
-        const size = getPointSize(p.vesselsAtBerth)
-
         const entity = entities.add({
           id: `port-${p.id}`,
           position: pos,
           point: {
-            pixelSize: size,
-            color: Color.fromCssColorString(regionColor),
-            outlineColor: Color.fromCssColorString('#ffffff'),
+            pixelSize: pointSize,
+            color: Color.fromCssColorString(congestionColor),
+            outlineColor: Color.fromCssColorString(selected ? '#fef08a' : '#ffffff'),
             outlineWidth: 2,
             scaleByDistance: new NearFarScalar(5.0e6, 1.3, 1.5e7, 0.5),
           },
@@ -125,12 +119,9 @@ export default function PortLayer() {
         })
 
         entityRefs.current.set(p.id, entity)
-        addedCount++
       }
     }
-
-    console.log(`[PortLayer] 完成: 新增 ${addedCount} 个, 总计 ${entityRefs.current.size} 个港口实体`)
-  }, [ports, viewer, ready, showPortLabels])
+  }, [ports, viewer, ready, showPortLabels, selectedEntity])
 
   // 点击拾取
   useEffect(() => {
@@ -140,15 +131,42 @@ export default function PortLayer() {
       const picked = viewer.scene.pick(click.position)
       if (picked && picked.id && typeof picked.id.id === 'string' && picked.id.id.startsWith('port-')) {
         const id = picked.id.id.replace('port-', '')
-        console.log(`[PortLayer] 点击港口: ${id}`)
+        const port = portDetails.find((p) => p.id === id) ?? null
+        const cesiumPort = ports.find((p) => p.id === id)
         selectPort(id)
-        inspectPort(portDetails.find((p) => p.id === id) ?? null)
+        inspectPort(port)
+        inspectVessel(null)
+        selectEntity({
+          type: 'port',
+          id,
+          title: port?.name ?? cesiumPort?.name ?? id,
+          data: {
+            region: port?.region ?? cesiumPort?.region,
+            congestion: port?.congestion ?? cesiumPort?.congestion,
+            berthUtilization: port?.berthUtilization,
+            waitingVessels: port?.waitingVessels,
+            longitude: port?.position.longitude ?? cesiumPort?.longitude,
+            latitude: port?.position.latitude ?? cesiumPort?.latitude,
+          },
+        })
+        viewer.flyTo(picked.id)
         setActiveRightTab('details')
         setRightPanelOpen(true)
       }
     }, ScreenSpaceEventType.LEFT_CLICK)
     return () => handler.destroy()
-  }, [viewer, ready, portDetails, selectPort, inspectPort, setActiveRightTab, setRightPanelOpen])
+  }, [
+    viewer,
+    ready,
+    ports,
+    portDetails,
+    selectPort,
+    inspectPort,
+    inspectVessel,
+    selectEntity,
+    setActiveRightTab,
+    setRightPanelOpen,
+  ])
 
   return null
 }

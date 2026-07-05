@@ -1,46 +1,148 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useCesiumStore } from '../../../stores/cesiumStore'
-import { Color, Cartesian3, PolylineGlowMaterialProperty } from 'cesium'
+import { useGlobalStore } from '../../../stores/globalStore'
+import {
+  Cartesian2,
+  Cartesian3,
+  Color,
+  HorizontalOrigin,
+  LabelStyle,
+  PolylineGlowMaterialProperty,
+  ScreenSpaceEventHandler,
+  ScreenSpaceEventType,
+  VerticalOrigin,
+} from 'cesium'
+import type { Entity } from 'cesium'
+
+function routeMidpoint(waypoints: [number, number][]): [number, number] {
+  return waypoints[Math.floor((waypoints.length - 1) / 2)] ?? waypoints[0]
+}
 
 export default function RouteLayer() {
-  const { viewer, routes, showRoutes } = useCesiumStore()
+  const { viewer, routes, showRoutes, selectedEntity, selectEntity } = useCesiumStore()
+  const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
+  const setRightPanelOpen = useGlobalStore((s) => s.setRightPanelOpen)
+  const entityRefs = useRef<Map<string, Entity[]>>(new Map())
 
   useEffect(() => {
     if (!viewer) return
 
-    // 清除旧路线
-    const toRemove: any[] = []
-    viewer.entities.values.forEach((entity: any) => {
-      if (entity.id?.startsWith('route-')) {
-        toRemove.push(entity)
+    const entities = viewer.entities
+    const currentIds = new Set(showRoutes ? routes.map((route) => route.id) : [])
+
+    for (const [id, routeEntities] of entityRefs.current) {
+      if (!currentIds.has(id)) {
+        routeEntities.forEach((entity) => entities.remove(entity))
+        entityRefs.current.delete(id)
       }
-    })
-    toRemove.forEach((e) => viewer.entities.remove(e))
+    }
 
     if (!showRoutes) return
 
     for (const route of routes) {
       if (!Array.isArray(route.waypoints) || route.waypoints.length < 2) continue
 
-      const positions = route.waypoints.map(([lng, lat]) =>
-        Cartesian3.fromDegrees(lng, lat, 0),
-      )
+      const existing = entityRefs.current.get(route.id)
+      const selected = selectedEntity?.type === 'route' && selectedEntity.id === route.id
+      const positions = route.waypoints.map(([lng, lat]) => Cartesian3.fromDegrees(lng, lat, 0))
+      const color = selected
+        ? Color.fromCssColorString('#facc15')
+        : route.active
+          ? Color.fromCssColorString('#38bdf8')
+          : Color.fromCssColorString('#334466')
+      const [labelLng, labelLat] = routeMidpoint(route.waypoints)
 
-      viewer.entities.add({
+      if (existing) {
+        const [lineEntity, labelEntity] = existing
+        if (lineEntity.polyline) {
+          ;(lineEntity.polyline as any).positions = positions
+          ;(lineEntity.polyline as any).width = selected ? 5 : 2
+          ;(lineEntity.polyline as any).material = new PolylineGlowMaterialProperty({
+            color,
+            glowPower: selected ? 0.45 : 0.3,
+          })
+        }
+        if (labelEntity.position) {
+          ;(labelEntity.position as any).setValue(Cartesian3.fromDegrees(labelLng, labelLat, 0))
+        }
+        if (labelEntity.label) {
+          ;(labelEntity.label as any).text = route.name ?? route.id
+          ;(labelEntity.label as any).fillColor = selected ? Color.fromCssColorString('#fef08a') : Color.WHITE
+        }
+        continue
+      }
+
+      const lineEntity = entities.add({
         id: `route-${route.id}`,
         polyline: {
           positions,
-          width: 2,
+          width: selected ? 5 : 2,
           material: new PolylineGlowMaterialProperty({
-            color: route.active
-              ? Color.fromCssColorString('#4488ff')
-              : Color.fromCssColorString('#334466'),
-            glowPower: 0.3,
+            color,
+            glowPower: selected ? 0.45 : 0.3,
           }),
         },
+        properties: {
+          route,
+        },
       })
+
+      const labelEntity = entities.add({
+        id: `route-label-${route.id}`,
+        position: Cartesian3.fromDegrees(labelLng, labelLat, 0),
+        label: {
+          text: route.name ?? route.id,
+          font: '11px sans-serif',
+          fillColor: selected ? Color.fromCssColorString('#fef08a') : Color.WHITE,
+          outlineColor: Color.BLACK,
+          outlineWidth: 2,
+          style: LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: VerticalOrigin.BOTTOM,
+          horizontalOrigin: HorizontalOrigin.CENTER,
+          pixelOffset: new Cartesian2(0, -8),
+        },
+      })
+
+      entityRefs.current.set(route.id, [lineEntity, labelEntity])
     }
-  }, [routes, showRoutes, viewer])
+  }, [routes, showRoutes, viewer, selectedEntity])
+
+  useEffect(() => {
+    if (!viewer) return
+    const handler = new ScreenSpaceEventHandler(viewer.scene.canvas)
+    handler.setInputAction((click: any) => {
+      const picked = viewer.scene.pick(click.position)
+      if (!picked || !picked.id || typeof picked.id.id !== 'string') return
+      const rawId = picked.id.id
+      const id = rawId.startsWith('route-label-')
+        ? rawId.replace('route-label-', '')
+        : rawId.startsWith('route-')
+          ? rawId.replace('route-', '')
+          : null
+      if (!id) return
+
+      const route = routes.find((item) => item.id === id)
+      if (!route) return
+
+      selectEntity({
+        type: 'route',
+        id,
+        title: route.name ?? route.id,
+        data: {
+          fromPort: route.fromPort,
+          toPort: route.toPort,
+          waypoints: route.waypoints.length,
+          active: route.active,
+          vesselCount: route.vesselCount,
+          utilization: route.utilization,
+        },
+      })
+      viewer.flyTo(picked.id)
+      setActiveRightTab('details')
+      setRightPanelOpen(true)
+    }, ScreenSpaceEventType.LEFT_CLICK)
+    return () => handler.destroy()
+  }, [viewer, routes, selectEntity, setActiveRightTab, setRightPanelOpen])
 
   return null
 }

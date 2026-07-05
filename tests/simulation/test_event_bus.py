@@ -123,3 +123,23 @@ class TestEventBus:
         ))
         assert len(sync_received) == 1
         assert len(async_received) == 1
+
+    def test_frontend_payload_maps_vessel_imo_to_vessel_id(self):
+        """前端事件 payload 应兼容仿真进程发出的 vessel_imo 字段"""
+        event = SimulationEvent(
+            type=EventType.VESSEL_AT_SEA,
+            timestamp=12.0,
+            source="test",
+            data={
+                "vessel_imo": "IMO1234567",
+                "vessel_name": "Test Voyager",
+                "latitude": 31.2,
+                "longitude": 121.5,
+            },
+        )
+
+        payload = event.to_frontend_dict()
+
+        assert payload["vessel_id"] == "IMO1234567"
+        assert payload["sim_time_hours"] == 12.0
+        assert payload["data"]["longitude"] == 121.5

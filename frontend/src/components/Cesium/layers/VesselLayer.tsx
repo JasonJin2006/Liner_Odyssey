@@ -1,30 +1,26 @@
 import { useCesiumStore } from '../../../stores/cesiumStore'
 import { useVesselStore } from '../../../stores/vesselStore'
+import { usePortStore } from '../../../stores/portStore'
 import { useGlobalStore } from '../../../stores/globalStore'
 import {
   Cartesian3,
   Color,
-  Math as CesiumMath,
   VerticalOrigin,
   HorizontalOrigin,
   LabelStyle,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
-  NearFarScalar,
   Cartesian2,
 } from 'cesium'
 import { useEffect, useRef } from 'react'
-import type { Entity, Viewer as CesiumViewer } from 'cesium'
-
-function lookupEntity(viewer: CesiumViewer, id: string): Entity | undefined {
-  return viewer.entities.getById(id) ?? undefined
-}
+import type { Entity } from 'cesium'
 
 export default function VesselLayer() {
-  const { viewer, showVesselLabels } = useCesiumStore()
+  const { viewer, showVesselLabels, selectedEntity, selectEntity, setCameraTrackId } = useCesiumStore()
   const vessels = useVesselStore((s) => s.vessels)
   const selectVessel = useVesselStore((s) => s.selectVessel)
   const inspectVessel = useVesselStore((s) => s.inspectVessel)
+  const inspectPort = usePortStore((s) => s.inspectPort)
   const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
   const setRightPanelOpen = useGlobalStore((s) => s.setRightPanelOpen)
   const entityRefs = useRef<Map<string, Entity>>(new Map())
@@ -47,10 +43,20 @@ export default function VesselLayer() {
     for (const v of vessels) {
       const existing = entityRefs.current.get(v.id)
       const pos = Cartesian3.fromDegrees(v.position.longitude, v.position.latitude, 0)
-      const heading = CesiumMath.toRadians(v.position.heading)
+      const selected = selectedEntity?.type === 'vessel' && selectedEntity.id === v.id
+      const atSea = v.status === 'at_sea' || v.status === 'at sea'
+      const color = selected
+        ? Color.fromCssColorString('#facc15')
+        : atSea
+          ? Color.fromCssColorString('#44ff88')
+          : Color.fromCssColorString('#60a5fa')
 
       if (existing) {
         ;(existing.position as any).setValue(pos)
+        if (existing.point) {
+          ;(existing.point as any).pixelSize = selected ? 13 : 8
+          ;(existing.point as any).color = color
+        }
         if (existing.label) {
           ;(existing.label as any).text = showVesselLabels ? v.name : ''
         }
@@ -59,8 +65,8 @@ export default function VesselLayer() {
           id: `vessel-${v.id}`,
           position: pos,
           point: {
-            pixelSize: 8,
-            color: Color.fromCssColorString('#44ff88'),
+            pixelSize: selected ? 13 : 8,
+            color,
             outlineColor: Color.fromCssColorString('#003311'),
             outlineWidth: 2,
           },
@@ -79,7 +85,7 @@ export default function VesselLayer() {
         entityRefs.current.set(v.id, entity)
       }
     }
-  }, [vessels, viewer, showVesselLabels])
+  }, [vessels, viewer, showVesselLabels, selectedEntity])
 
   // 点击拾取
   useEffect(() => {
@@ -89,14 +95,44 @@ export default function VesselLayer() {
       const picked = viewer.scene.pick(click.position)
       if (picked && picked.id && typeof picked.id.id === 'string' && picked.id.id.startsWith('vessel-')) {
         const id = picked.id.id.replace('vessel-', '')
+        const vessel = vessels.find((v) => v.id === id) ?? null
         selectVessel(id)
-        inspectVessel(vessels.find((v) => v.id === id) ?? null)
+        inspectVessel(vessel)
+        inspectPort(null)
+        if (vessel) {
+          selectEntity({
+            type: 'vessel',
+            id,
+            title: vessel.name,
+            data: {
+              status: vessel.status,
+              speed: vessel.speed,
+              heading: vessel.position.heading,
+              longitude: vessel.position.longitude,
+              latitude: vessel.position.latitude,
+              voyage: vessel.voyage,
+              capacity: vessel.capacity,
+            },
+          })
+        }
+        setCameraTrackId(id)
+        viewer.flyTo(picked.id)
         setActiveRightTab('details')
         setRightPanelOpen(true)
       }
     }, ScreenSpaceEventType.LEFT_CLICK)
     return () => handler.destroy()
-  }, [viewer, vessels, selectVessel, inspectVessel, setActiveRightTab, setRightPanelOpen])
+  }, [
+    viewer,
+    vessels,
+    selectVessel,
+    inspectVessel,
+    inspectPort,
+    selectEntity,
+    setCameraTrackId,
+    setActiveRightTab,
+    setRightPanelOpen,
+  ])
 
   return null
 }

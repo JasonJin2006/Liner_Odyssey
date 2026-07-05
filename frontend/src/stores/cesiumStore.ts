@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { VesselPosition, PortInfo, RouteSegment, ECAZone } from '../types'
+import type { VesselPosition, PortInfo, RouteSegment, ECAZone, SpatialSelection } from '../types'
 
 interface CesiumStore {
   /** Cesium Viewer 实例引用 */
@@ -17,7 +17,8 @@ interface CesiumStore {
   selectedEntityId: string | null
   cameraTrackId: string | null
   /** 当前聚焦的实体类型: 'vessel' | 'port' | null */
-  focusType: 'vessel' | 'port' | null
+  focusType: 'vessel' | 'port' | 'route' | null
+  selectedEntity: SpatialSelection | null
 
   // ---- 图层可见性 ----
   showVesselLabels: boolean
@@ -37,13 +38,15 @@ interface CesiumStore {
 
   setSelectedEntityId: (id: string | null) => void
   setCameraTrackId: (id: string | null) => void
-  setFocusType: (t: 'vessel' | 'port' | null) => void
+  setFocusType: (t: 'vessel' | 'port' | 'route' | null) => void
+  selectEntity: (entity: SpatialSelection | null) => void
 
   toggleVesselLabels: () => void
   togglePortLabels: () => void
   toggleRoutes: () => void
   toggleECA: () => void
   toggleHeatmap: () => void
+  resetViewState: () => void
 }
 
 export const useCesiumStore = create<CesiumStore>((set) => ({
@@ -56,6 +59,7 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
   selectedEntityId: null,
   cameraTrackId: null,
   focusType: null,
+  selectedEntity: null,
   showVesselLabels: true,
   showPortLabels: true,
   showRoutes: true,
@@ -76,10 +80,18 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
   setSelectedEntityId: (selectedEntityId) => set({ selectedEntityId }),
   setCameraTrackId: (cameraTrackId) => set({ cameraTrackId }),
   setFocusType: (focusType) => set({ focusType }),
+  selectEntity: (selectedEntity) => set({
+    selectedEntity,
+    selectedEntityId: selectedEntity?.id ?? null,
+    focusType: selectedEntity?.type === 'vessel' || selectedEntity?.type === 'port' || selectedEntity?.type === 'route'
+      ? selectedEntity.type
+      : null,
+  }),
 
   toggleVesselLabels: () => set((s) => ({ showVesselLabels: !s.showVesselLabels })),
   togglePortLabels: () => set((s) => ({ showPortLabels: !s.showPortLabels })),
   toggleRoutes: () => set((s) => ({ showRoutes: !s.showRoutes })),
   toggleECA: () => set((s) => ({ showECA: !s.showECA })),
   toggleHeatmap: () => set((s) => ({ showHeatmap: !s.showHeatmap })),
+  resetViewState: () => set({ selectedEntity: null, selectedEntityId: null, cameraTrackId: null, focusType: null }),
 }))

@@ -41,6 +41,9 @@ export interface RouteSegment {
   toPort: string
   waypoints: [number, number][]
   active: boolean
+  name?: string
+  vesselCount?: number
+  utilization?: number
 }
 
 export interface ECAZone {
@@ -63,6 +66,13 @@ export interface SimEvent {
   simTimeDays?: number
   source?: string
   data?: Record<string, any>
+}
+
+export interface SpatialSelection {
+  type: 'vessel' | 'port' | 'route' | 'alert'
+  id: string
+  title: string
+  data: Record<string, any>
 }
 
 export interface OptimizationResult {
