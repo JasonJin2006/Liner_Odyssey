@@ -32,6 +32,7 @@ const toggleButtonStyle = (active: boolean): React.CSSProperties => ({
 export default function CesiumView() {
   const viewerRef = useRef<CesiumComponentRef<CesiumViewer>>(null)
   const hasFocusedDataRef = useRef(false)
+  const hasInitializedViewerRef = useRef(false)
   const {
     setViewer,
     setReady,
@@ -55,8 +56,11 @@ export default function CesiumView() {
   const [cesiumEntityCount, setCesiumEntityCount] = useState(0)
 
   useEffect(() => {
-    const v = viewerRef.current?.cesiumElement
-    if (v) {
+    const initializeViewer = () => {
+      const v = viewerRef.current?.cesiumElement
+      if (!v || hasInitializedViewerRef.current) return false
+
+      hasInitializedViewerRef.current = true
       setViewer(v)
       setReady(true)
       const start = JulianDate.fromDate(SIM_START_DATE)
@@ -78,8 +82,16 @@ export default function CesiumView() {
           roll: 0,
         },
       })
+      return true
     }
-  }, [])
+
+    if (initializeViewer()) return
+
+    const id = window.setInterval(() => {
+      if (initializeViewer()) window.clearInterval(id)
+    }, 50)
+    return () => window.clearInterval(id)
+  }, [setReady, setViewer])
 
   useEffect(() => {
     const v = viewerRef.current?.cesiumElement
