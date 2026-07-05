@@ -409,13 +409,20 @@ export default function DataFetcher() {
       if (hasRouteResponse && routeSegments.length > 0) {
         setRoutes(routeSegments)
       }
+      useCesiumStore.getState().setDataStatus({
+        refreshedAt: new Date().toISOString(),
+        error: null,
+      })
 
       // ---- 6. 全局统计 ----
       if (statsRes?.data) setGlobalStats(statsRes.data)
 
       const running = d?.status === 'running'
       pollRef.current = window.setTimeout(poll, running ? 1000 : 5000)
-    } catch {
+    } catch (error) {
+      useCesiumStore.getState().setDataStatus({
+        error: error instanceof Error ? error.message : '实体数据刷新失败',
+      })
       pollRef.current = window.setTimeout(poll, 5000)
     }
   }, [

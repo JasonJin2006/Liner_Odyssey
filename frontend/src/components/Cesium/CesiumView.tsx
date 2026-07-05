@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { Viewer, type CesiumComponentRef } from 'resium'
 import {
   type Viewer as CesiumViewer,
@@ -48,8 +48,11 @@ export default function CesiumView() {
     toggleRoutes,
     toggleECA,
     toggleHeatmap,
+    lastDataRefreshAt,
+    lastDataError,
   } = useCesiumStore()
   const { status, simTime } = useSimulationStore()
+  const [cesiumEntityCount, setCesiumEntityCount] = useState(0)
 
   useEffect(() => {
     const v = viewerRef.current?.cesiumElement
@@ -86,6 +89,14 @@ export default function CesiumView() {
     v.clock.multiplier = Math.max(1, simTime.speed) * 3600
     v.clock.shouldAnimate = status === 'running'
   }, [simTime.hours, simTime.speed, status])
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const v = viewerRef.current?.cesiumElement
+      if (v) setCesiumEntityCount(v.entities.values.length)
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     const v = viewerRef.current?.cesiumElement
@@ -199,7 +210,35 @@ export default function CesiumView() {
         <span>港口 {ports.length}</span>
         <span>航线 {routes.length}</span>
         <span>船舶 {vessels.length}</span>
+        <span>实体 {cesiumEntityCount}</span>
+        <span>
+          {lastDataRefreshAt ? new Date(lastDataRefreshAt).toLocaleTimeString('zh-CN', { hour12: false }) : '等待数据'}
+        </span>
+        <span style={{ color: lastDataError ? '#fca5a5' : '#86efac' }}>
+          {lastDataError ? '数据异常' : '数据正常'}
+        </span>
       </div>
+      {lastDataError && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 380,
+            bottom: 84,
+            zIndex: 11,
+            maxWidth: 360,
+            padding: '8px 10px',
+            borderRadius: 8,
+            border: '1px solid rgba(248,113,113,0.28)',
+            background: 'rgba(69,10,10,0.72)',
+            color: '#fecaca',
+            fontSize: 11,
+            lineHeight: 1.4,
+            backdropFilter: 'blur(14px)',
+          }}
+        >
+          实体数据刷新失败: {lastDataError}
+        </div>
+      )}
     </>
   )
 }

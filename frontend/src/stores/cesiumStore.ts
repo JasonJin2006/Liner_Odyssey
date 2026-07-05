@@ -27,6 +27,10 @@ interface CesiumStore {
   showECA: boolean
   showHeatmap: boolean
 
+  // ---- 数据链路状态 ----
+  lastDataRefreshAt: string
+  lastDataError: string | null
+
   // ---- Actions ----
   setViewer: (v: any) => void
   setReady: (v: boolean) => void
@@ -47,6 +51,7 @@ interface CesiumStore {
   toggleECA: () => void
   toggleHeatmap: () => void
   resetViewState: () => void
+  setDataStatus: (status: { refreshedAt?: string; error?: string | null }) => void
 }
 
 export const useCesiumStore = create<CesiumStore>((set) => ({
@@ -65,6 +70,8 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
   showRoutes: true,
   showECA: false,
   showHeatmap: false,
+  lastDataRefreshAt: '',
+  lastDataError: null,
 
   setViewer: (viewer) => set({ viewer }),
   setReady: (ready) => set({ ready }),
@@ -94,4 +101,8 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
   toggleECA: () => set((s) => ({ showECA: !s.showECA })),
   toggleHeatmap: () => set((s) => ({ showHeatmap: !s.showHeatmap })),
   resetViewState: () => set({ selectedEntity: null, selectedEntityId: null, cameraTrackId: null, focusType: null }),
+  setDataStatus: ({ refreshedAt, error }) => set((s) => ({
+    lastDataRefreshAt: refreshedAt ?? s.lastDataRefreshAt,
+    lastDataError: error === undefined ? s.lastDataError : error,
+  })),
 }))
