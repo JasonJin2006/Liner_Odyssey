@@ -59,6 +59,7 @@ def create_app() -> FastAPI:
     from .endpoints.events import router as event_router
     from .endpoints.optimization import router as optimization_router
     from .endpoints.ml import router as ml_router
+    from .endpoints.data_sources import router as data_sources_router
     from .websocket import router as ws_router
 
     app.include_router(sim_router, prefix="/api/v1/simulation", tags=["仿真控制"])
@@ -70,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(operator_router, prefix="/api/v1/operators", tags=["运算器"])
     app.include_router(optimization_router, prefix="/api/v1/optimization", tags=["优化"])
     app.include_router(ml_router, prefix="/api/v1/ml", tags=["ML"])
+    app.include_router(data_sources_router, prefix="/api/v1/data-sources", tags=["数据源"])
     app.include_router(ws_router, prefix="/api/v1")
 
     @app.get("/api/health")

@@ -269,3 +269,28 @@ class TestAnalysisAPI:
         assert scenario["fuel_price_per_ton"] == 600.0
         assert scenario["demand_growth_pct"] == 7.5
         assert scenario["demand_multiplier"] == pytest.approx(1.075)
+
+
+class TestDataSourceAPI:
+    """数据源状态 API 测试"""
+
+    @pytest.mark.asyncio
+    async def test_data_source_status_reports_active_sample_loader(self, client):
+        """数据源状态应明确当前仍是内置样例，不是生产数据库"""
+        resp = await client.get("/api/v1/data-sources")
+
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert data["active_mode"] == "built_in_sample"
+        assert data["production_ready"] is False
+        assert data["active_loader"] == "DataLoader.load_default()"
+        assert data["counts"]["ports"] > 0
+        assert data["counts"]["vessels"] > 0
+        assert data["counts"]["routes"] > 0
+        assert data["database"]["configured"] is True
+        assert data["database"]["status"] == "configured_not_active"
+        assert "<redacted>" in data["database"]["url"]
+        assert "raw" in data["external_files"]
+        assert "processed" in data["external_files"]
+        assert len(data["next_steps"]) >= 3
