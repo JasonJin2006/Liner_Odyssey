@@ -39,10 +39,10 @@ const DEFAULT_COLOR = '#78909c'
 
 /** 根据泊位数决定色点大小 */
 function getPointSize(totalBerths: number): number {
-  if (totalBerths >= 15) return 14
-  if (totalBerths >= 8) return 11
-  if (totalBerths >= 4) return 9
-  return 7
+  if (totalBerths >= 15) return 22
+  if (totalBerths >= 8) return 18
+  if (totalBerths >= 4) return 15
+  return 13
 }
 
 export default function PortLayer() {
@@ -74,7 +74,7 @@ export default function PortLayer() {
     // 创建/更新港口实体
     for (const p of ports) {
       const existing = entityRefs.current.get(p.id)
-      const pos = Cartesian3.fromDegrees(p.longitude, p.latitude, 0)
+      const pos = Cartesian3.fromDegrees(p.longitude, p.latitude, 80000)
       const selected = selectedEntity?.type === 'port' && selectedEntity.id === p.id
       const congestionColor = p.congestion >= 1.5
         ? '#ef4444'
@@ -102,7 +102,8 @@ export default function PortLayer() {
             color: Color.fromCssColorString(congestionColor),
             outlineColor: Color.fromCssColorString(selected ? '#fef08a' : '#ffffff'),
             outlineWidth: 2,
-            scaleByDistance: new NearFarScalar(5.0e6, 1.3, 1.5e7, 0.5),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            scaleByDistance: new NearFarScalar(5.0e6, 1.2, 2.5e7, 0.65),
           },
           label: {
             text: showPortLabels ? p.name : '',
@@ -114,7 +115,8 @@ export default function PortLayer() {
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
             pixelOffset: new Cartesian2(0, -18),
-            scaleByDistance: new NearFarScalar(5.0e6, 1.0, 1.5e7, 0.0),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            scaleByDistance: new NearFarScalar(5.0e6, 1.0, 2.5e7, 0.35),
           },
         })
 

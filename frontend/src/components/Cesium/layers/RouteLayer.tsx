@@ -11,6 +11,7 @@ import {
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   VerticalOrigin,
+  ArcType,
 } from 'cesium'
 import type { Entity } from 'cesium'
 
@@ -44,7 +45,7 @@ export default function RouteLayer() {
 
       const existing = entityRefs.current.get(route.id)
       const selected = selectedEntity?.type === 'route' && selectedEntity.id === route.id
-      const positions = route.waypoints.map(([lng, lat]) => Cartesian3.fromDegrees(lng, lat, 0))
+      const positions = route.waypoints.map(([lng, lat]) => Cartesian3.fromDegrees(lng, lat, 60000))
       const color = selected
         ? Color.fromCssColorString('#facc15')
         : route.active
@@ -56,14 +57,14 @@ export default function RouteLayer() {
         const [lineEntity, labelEntity] = existing
         if (lineEntity.polyline) {
           ;(lineEntity.polyline as any).positions = positions
-          ;(lineEntity.polyline as any).width = selected ? 5 : 2
+          ;(lineEntity.polyline as any).width = selected ? 8 : 5
           ;(lineEntity.polyline as any).material = new PolylineGlowMaterialProperty({
             color,
-            glowPower: selected ? 0.45 : 0.3,
+            glowPower: selected ? 0.55 : 0.38,
           })
         }
         if (labelEntity.position) {
-          ;(labelEntity.position as any).setValue(Cartesian3.fromDegrees(labelLng, labelLat, 0))
+          ;(labelEntity.position as any).setValue(Cartesian3.fromDegrees(labelLng, labelLat, 120000))
         }
         if (labelEntity.label) {
           ;(labelEntity.label as any).text = route.name ?? route.id
@@ -76,10 +77,12 @@ export default function RouteLayer() {
         id: `route-${route.id}`,
         polyline: {
           positions,
-          width: selected ? 5 : 2,
+          width: selected ? 8 : 5,
+          arcType: ArcType.GEODESIC,
+          clampToGround: false,
           material: new PolylineGlowMaterialProperty({
             color,
-            glowPower: selected ? 0.45 : 0.3,
+            glowPower: selected ? 0.55 : 0.38,
           }),
         },
         properties: {
@@ -89,7 +92,7 @@ export default function RouteLayer() {
 
       const labelEntity = entities.add({
         id: `route-label-${route.id}`,
-        position: Cartesian3.fromDegrees(labelLng, labelLat, 0),
+        position: Cartesian3.fromDegrees(labelLng, labelLat, 120000),
         label: {
           text: route.name ?? route.id,
           font: '11px sans-serif',
@@ -100,6 +103,7 @@ export default function RouteLayer() {
           verticalOrigin: VerticalOrigin.BOTTOM,
           horizontalOrigin: HorizontalOrigin.CENTER,
           pixelOffset: new Cartesian2(0, -8),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
       })
 

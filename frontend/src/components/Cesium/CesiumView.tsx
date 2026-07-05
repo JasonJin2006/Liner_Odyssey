@@ -31,9 +31,13 @@ const toggleButtonStyle = (active: boolean): React.CSSProperties => ({
 
 export default function CesiumView() {
   const viewerRef = useRef<CesiumComponentRef<CesiumViewer>>(null)
+  const hasFocusedDataRef = useRef(false)
   const {
     setViewer,
     setReady,
+    ports,
+    routes,
+    vessels,
     showVesselLabels,
     showPortLabels,
     showRoutes,
@@ -64,7 +68,7 @@ export default function CesiumView() {
       v.timeline?.zoomTo(start, stop)
       // 飞至全球视角，俯瞰所有港口
       v.camera.setView({
-        destination: Cartesian3.fromDegrees(150, 15, 30000000),
+        destination: Cartesian3.fromDegrees(95, 22, 18000000),
         orientation: {
           heading: 0,
           pitch: -Math.PI / 2,
@@ -83,11 +87,40 @@ export default function CesiumView() {
     v.clock.shouldAnimate = status === 'running'
   }, [simTime.hours, simTime.speed, status])
 
+  useEffect(() => {
+    const v = viewerRef.current?.cesiumElement
+    if (!v || hasFocusedDataRef.current) return
+    if (ports.length === 0 && routes.length === 0 && vessels.length === 0) return
+
+    hasFocusedDataRef.current = true
+    window.setTimeout(() => {
+      const targets = v.entities.values.filter((entity) => {
+        const id = String(entity.id ?? '')
+        return id.startsWith('port-') || id.startsWith('route-') || id.startsWith('vessel-')
+      })
+      if (targets.length > 0) {
+        v.flyTo(targets, {
+          duration: 1.0,
+          offset: {
+            heading: 0,
+            pitch: -Math.PI / 2,
+            range: 16500000,
+          },
+        })
+      } else {
+        v.camera.flyTo({
+          destination: Cartesian3.fromDegrees(95, 22, 18000000),
+          duration: 1.0,
+        })
+      }
+    }, 350)
+  }, [ports.length, routes.length, vessels.length])
+
   const resetCamera = () => {
     const v = viewerRef.current?.cesiumElement
     if (!v) return
     v.camera.flyTo({
-      destination: Cartesian3.fromDegrees(150, 15, 30000000),
+      destination: Cartesian3.fromDegrees(95, 22, 18000000),
       duration: 1.2,
     })
   }
@@ -144,6 +177,28 @@ export default function CesiumView() {
         <button style={toggleButtonStyle(showECA)} onClick={toggleECA}>ECA</button>
         <button style={toggleButtonStyle(showHeatmap)} onClick={toggleHeatmap}>热力</button>
         <button style={toggleButtonStyle(false)} onClick={resetCamera}>复位</button>
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          right: 380,
+          bottom: 42,
+          zIndex: 11,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, auto)',
+          gap: 8,
+          padding: '7px 10px',
+          borderRadius: 8,
+          border: '1px solid rgba(148,163,184,0.18)',
+          background: 'rgba(8,13,24,0.72)',
+          color: '#cbd5e1',
+          fontSize: 11,
+          backdropFilter: 'blur(14px)',
+        }}
+      >
+        <span>港口 {ports.length}</span>
+        <span>航线 {routes.length}</span>
+        <span>船舶 {vessels.length}</span>
       </div>
     </>
   )

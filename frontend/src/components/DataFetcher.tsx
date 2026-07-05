@@ -273,6 +273,9 @@ export default function DataFetcher() {
       // 但仅在 WS 未连接或列表为空时做一次
       // 注：历史事件由引擎启动时的事件填充
 
+      const hasVesselResponse = vesselListRes?.data != null
+      const hasPortResponse = portListRes?.data != null
+      const hasRouteResponse = routeListRes?.data != null
       const vesselData = extractArray(vesselListRes?.data, 'vessels')
       const portData = extractArray(portListRes?.data, 'ports')
       const routeData = extractArray(routeListRes?.data, 'routes')
@@ -286,6 +289,15 @@ export default function DataFetcher() {
           },
         ]),
       )
+      if (portByCode.size === 0) {
+        useCesiumStore.getState().ports.forEach((p) => {
+          portByCode.set(p.id, {
+            longitude: p.longitude,
+            latitude: p.latitude,
+            name: p.name,
+          })
+        })
+      }
 
       // ---- 3. 船舶 ----
       const normalizedVessels = vesselData.map((v: any) => {
@@ -314,24 +326,27 @@ export default function DataFetcher() {
         }
       })
 
-      setVessels(
-        normalizedVessels,
-      )
-      useCesiumStore.getState().setVessels(
-        normalizedVessels.map((v: any) => ({
-          vesselId: v.id,
-          name: v.name ?? '',
-          status: v.status ?? 'unknown',
-          longitude: v.position.longitude,
-          latitude: v.position.latitude,
-          heading: v.position.heading,
-          speed: v.speed,
-        })),
-      )
+      if (hasVesselResponse && normalizedVessels.length > 0) {
+        setVessels(
+          normalizedVessels,
+        )
+        useCesiumStore.getState().setVessels(
+          normalizedVessels.map((v: any) => ({
+            vesselId: v.id,
+            name: v.name ?? '',
+            status: v.status ?? 'unknown',
+            longitude: v.position.longitude,
+            latitude: v.position.latitude,
+            heading: v.position.heading,
+            speed: v.speed,
+          })),
+        )
+      }
 
       // ---- 4. 港口 ----
-      setPorts(
-        portData.map((p: any) => ({
+      if (hasPortResponse && portData.length > 0) {
+        setPorts(
+          portData.map((p: any) => ({
           id: p.port_id ?? p.id ?? p.code,
           name: p.name ?? '',
           region: p.region ?? '',
@@ -343,20 +358,21 @@ export default function DataFetcher() {
           berthUtilization: p.berth_utilization ?? 0,
           waitingVessels: p.waiting_vessels ?? 0,
           status: p.status ?? 'active',
-        })),
-      )
-      // ---- 4b. Cesium港口数据（PortInfo 格式，带平展的 lat/lng） ----
-      // cesiumStore.ports 需要的是 PortInfo[]，和 portStore 不同格式
-      const cesiumPorts = portData.map((p: any) => ({
-        id: p.port_id ?? p.id ?? p.code,
-        name: p.name ?? '',
-        longitude: p.longitude ?? p.position?.longitude ?? 0,
-        latitude: p.latitude ?? p.position?.latitude ?? 0,
-        region: p.region ?? '',
-        congestion: p.congestion_factor ?? p.congestion ?? 0,
-        vesselsAtBerth: p.total_berths ?? p.vesselsAtBerth ?? 0,
-      }))
-      useCesiumStore.getState().setPorts(cesiumPorts)
+          })),
+        )
+        // ---- 4b. Cesium港口数据（PortInfo 格式，带平展的 lat/lng） ----
+        // cesiumStore.ports 需要的是 PortInfo[]，和 portStore 不同格式
+        const cesiumPorts = portData.map((p: any) => ({
+          id: p.port_id ?? p.id ?? p.code,
+          name: p.name ?? '',
+          longitude: p.longitude ?? p.position?.longitude ?? 0,
+          latitude: p.latitude ?? p.position?.latitude ?? 0,
+          region: p.region ?? '',
+          congestion: p.congestion_factor ?? p.congestion ?? 0,
+          vesselsAtBerth: p.total_berths ?? p.vesselsAtBerth ?? 0,
+        }))
+        useCesiumStore.getState().setPorts(cesiumPorts)
+      }
 
       // ---- 5. 航线 ----
       const routeSegments: RouteSegment[] = routeData
@@ -390,7 +406,9 @@ export default function DataFetcher() {
           }
         })
         .filter((route: RouteSegment | null): route is RouteSegment => route !== null)
-      setRoutes(routeSegments)
+      if (hasRouteResponse && routeSegments.length > 0) {
+        setRoutes(routeSegments)
+      }
 
       // ---- 6. 全局统计 ----
       if (statsRes?.data) setGlobalStats(statsRes.data)

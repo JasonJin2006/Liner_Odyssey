@@ -42,7 +42,7 @@ export default function VesselLayer() {
     // 新增 / 更新
     for (const v of vessels) {
       const existing = entityRefs.current.get(v.id)
-      const pos = Cartesian3.fromDegrees(v.position.longitude, v.position.latitude, 0)
+      const pos = Cartesian3.fromDegrees(v.position.longitude, v.position.latitude, 120000)
       const selected = selectedEntity?.type === 'vessel' && selectedEntity.id === v.id
       const atSea = v.status === 'at_sea' || v.status === 'at sea'
       const color = selected
@@ -54,7 +54,7 @@ export default function VesselLayer() {
       if (existing) {
         ;(existing.position as any).setValue(pos)
         if (existing.point) {
-          ;(existing.point as any).pixelSize = selected ? 13 : 8
+          ;(existing.point as any).pixelSize = selected ? 18 : 13
           ;(existing.point as any).color = color
         }
         if (existing.label) {
@@ -65,10 +65,11 @@ export default function VesselLayer() {
           id: `vessel-${v.id}`,
           position: pos,
           point: {
-            pixelSize: selected ? 13 : 8,
+            pixelSize: selected ? 18 : 13,
             color,
             outlineColor: Color.fromCssColorString('#003311'),
             outlineWidth: 2,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
             text: showVesselLabels ? v.name : '',
@@ -80,6 +81,7 @@ export default function VesselLayer() {
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
             pixelOffset: new Cartesian2(0, -12),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
         })
         entityRefs.current.set(v.id, entity)
