@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useCesiumStore } from '../../../stores/cesiumStore'
 import { useGlobalStore } from '../../../stores/globalStore'
+import { usePortStore } from '../../../stores/portStore'
+import { useVesselStore } from '../../../stores/vesselStore'
 import {
   Cartesian2,
   Cartesian3,
@@ -23,6 +25,8 @@ export default function RouteLayer() {
   const { viewer, routes, showRoutes, selectedEntity, selectEntity } = useCesiumStore()
   const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
   const setRightPanelOpen = useGlobalStore((s) => s.setRightPanelOpen)
+  const inspectPort = usePortStore((s) => s.inspectPort)
+  const inspectVessel = useVesselStore((s) => s.inspectVessel)
   const entityRefs = useRef<Map<string, Entity[]>>(new Map())
 
   useEffect(() => {
@@ -128,6 +132,8 @@ export default function RouteLayer() {
       const route = routes.find((item) => item.id === id)
       if (!route) return
 
+      inspectPort(null)
+      inspectVessel(null)
       selectEntity({
         type: 'route',
         id,
@@ -146,7 +152,7 @@ export default function RouteLayer() {
       setRightPanelOpen(true)
     }, ScreenSpaceEventType.LEFT_CLICK)
     return () => handler.destroy()
-  }, [viewer, routes, selectEntity, setActiveRightTab, setRightPanelOpen])
+  }, [viewer, routes, inspectPort, inspectVessel, selectEntity, setActiveRightTab, setRightPanelOpen])
 
   return null
 }

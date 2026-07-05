@@ -16,7 +16,7 @@ export default function DetailsTab() {
           实体详情
         </div>
         <div style={{ color: '#445', fontSize: 13, textAlign: 'center', padding: '24px 0' }}>
-          点击地图上的船舶或港口查看详情
+          点击地图上的船舶、港口或航线查看详情
         </div>
       </div>
     )
