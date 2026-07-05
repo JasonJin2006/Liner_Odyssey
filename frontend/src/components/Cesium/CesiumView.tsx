@@ -9,7 +9,6 @@ import {
 } from 'cesium'
 import { useCesiumStore } from '../../stores/cesiumStore'
 import { useSimulationStore } from '../../stores/simulationStore'
-import { useGlobalStore } from '../../stores/globalStore'
 import VesselLayer from './layers/VesselLayer'
 import PortLayer from './layers/PortLayer'
 import RouteLayer from './layers/RouteLayer'
@@ -54,7 +53,6 @@ export default function CesiumView() {
     lastDataError,
   } = useCesiumStore()
   const { status, simTime } = useSimulationStore()
-  const rightPanelOpen = useGlobalStore((s) => s.rightPanelOpen)
   const [cesiumEntityCount, setCesiumEntityCount] = useState(0)
 
   useEffect(() => {
@@ -206,8 +204,8 @@ export default function CesiumView() {
       <div
         style={{
           position: 'absolute',
-          right: rightPanelOpen ? 416 : 20,
-          top: 20,
+          left: 20,
+          top: 136,
           zIndex: 11,
           display: 'grid',
           gridTemplateColumns: 'repeat(3, auto)',
@@ -236,8 +234,8 @@ export default function CesiumView() {
         <div
           style={{
             position: 'absolute',
-            right: rightPanelOpen ? 416 : 20,
-            top: 58,
+            left: 20,
+            top: 174,
             zIndex: 11,
             maxWidth: 360,
             padding: '8px 10px',

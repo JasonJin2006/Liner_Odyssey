@@ -69,7 +69,7 @@ export default function PortalPanel({ children }: PortalPanelProps) {
           position: 'absolute',
           right: rightPanelOpen ? 16 : -400,
           top: 76,
-          bottom: 16,
+          bottom: 48,
           width: 380,
           zIndex: 10,
           display: 'flex',

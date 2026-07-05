@@ -1,5 +1,5 @@
 import CesiumView from './components/Cesium/CesiumView'
-import { TimelineBar, LeftPanel, PortalPanel } from './components/Layout'
+import { TimelineBar, PortalPanel } from './components/Layout'
 import DashboardTab from './components/Dashboard/DashboardTab'
 import EventTab from './components/EventPanel/EventTab'
 import AnalysisTab from './components/AnalysisHub/AnalysisTab'
@@ -42,10 +42,7 @@ export default function App() {
       {/* Layer 2: 覆盖层 — 时间轴 + 控制按钮 */}
       <TimelineBar />
 
-      {/* Layer 3: 左侧系统事件面板 */}
-      <LeftPanel />
-
-      {/* Layer 4: 右侧门户面板 */}
+      {/* Layer 3: 右侧门户面板 */}
       <PortalPanel>{renderTabContent()}</PortalPanel>
     </div>
   )
