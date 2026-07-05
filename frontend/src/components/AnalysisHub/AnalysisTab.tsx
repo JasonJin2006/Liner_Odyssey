@@ -6,6 +6,14 @@ import type { MLPrediction, OptimizationResult } from '../../types'
 
 type RunKey = `opt:${string}` | `ml:${string}` | null
 
+type ScenarioInputs = {
+  fuel_price_per_ton: number
+  carbon_price: number
+  demand_growth_pct: number
+  congestion_multiplier: number
+  reliability_target: number
+}
+
 const sectionTitle: React.CSSProperties = {
   color: '#dbeafe',
   fontSize: 11,
@@ -32,6 +40,18 @@ const buttonStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 700,
   cursor: 'pointer',
+}
+
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  height: 28,
+  border: '1px solid rgba(148,163,184,0.18)',
+  background: 'rgba(15,23,42,0.64)',
+  color: '#f8fafc',
+  borderRadius: 6,
+  padding: '0 8px',
+  fontSize: 11,
+  outline: 'none',
 }
 
 function formatNumber(value: unknown) {
@@ -79,6 +99,22 @@ function cardStatusColor(status?: string, success?: boolean) {
   return '#fde68a'
 }
 
+function formatSeconds(value?: number) {
+  if (typeof value !== 'number') return '-'
+  if (value < 0.001) return '<1ms'
+  if (value < 1) return `${(value * 1000).toFixed(0)}ms`
+  return `${value.toFixed(2)}s`
+}
+
+function compactScenario(scenario?: Record<string, number>) {
+  if (!scenario) return ''
+  const keys = ['fuel_price_per_ton', 'carbon_price', 'demand_growth_pct', 'congestion_multiplier']
+  return keys
+    .filter((key) => typeof scenario[key] === 'number')
+    .map((key) => `${key.replace(/_per_ton|_pct|_multiplier/g, '')}: ${formatNumber(scenario[key])}`)
+    .join(' / ')
+}
+
 export default function AnalysisTab() {
   const {
     optimizationResults,
@@ -93,6 +129,13 @@ export default function AnalysisTab() {
   const [lastUpdate, setLastUpdate] = useState<string>('')
   const [runningKey, setRunningKey] = useState<RunKey>(null)
   const [bulkRunning, setBulkRunning] = useState<'opt' | 'ml' | null>(null)
+  const [scenario, setScenario] = useState<ScenarioInputs>({
+    fuel_price_per_ton: 600,
+    carbon_price: 90,
+    demand_growth_pct: 4.2,
+    congestion_multiplier: 1,
+    reliability_target: 0.9,
+  })
 
   useEffect(() => {
     if (!analysisLoading && (optimizationResults.length > 0 || mlPredictions.length > 0)) {
@@ -106,10 +149,28 @@ export default function AnalysisTab() {
     { label: 'Vessels', value: analysisWorld.vessels ?? '-' },
   ], [analysisWorld])
 
+  useEffect(() => {
+    const defaults = analysisWorld.scenario_defaults
+    if (!defaults) return
+    setScenario((current) => ({
+      fuel_price_per_ton: defaults.fuel_price_per_ton ?? current.fuel_price_per_ton,
+      carbon_price: defaults.carbon_price ?? current.carbon_price,
+      demand_growth_pct: defaults.demand_growth_pct ?? current.demand_growth_pct,
+      congestion_multiplier: defaults.congestion_multiplier ?? current.congestion_multiplier,
+      reliability_target: defaults.reliability_target ?? current.reliability_target,
+    }))
+  }, [analysisWorld.scenario_defaults])
+
+  const updateScenario = (key: keyof ScenarioInputs, value: string) => {
+    const nextValue = Number(value)
+    if (Number.isNaN(nextValue)) return
+    setScenario((current) => ({ ...current, [key]: nextValue }))
+  }
+
   const runOptimization = async (problem: string) => {
     setRunningKey(`opt:${problem}`)
     try {
-      const res = await optimizationApi.run(problem)
+      const res = await optimizationApi.run(problem, scenario)
       setOptimizationResults(mergeByKey(optimizationResults, res.data as OptimizationResult, 'problem'))
       if (res.data?.world) setAnalysisWorld(res.data.world)
       addAlert('info', `优化求解完成: ${problem}`)
@@ -123,7 +184,7 @@ export default function AnalysisTab() {
   const runAllOptimization = async () => {
     setBulkRunning('opt')
     try {
-      const res = await optimizationApi.runAll()
+      const res = await optimizationApi.runAll(scenario)
       setOptimizationResults(mergeList(optimizationResults, res.data?.results ?? [], 'problem'))
       if (res.data?.world) setAnalysisWorld(res.data.world)
       addAlert('info', `优化求解器批量运行完成: ${res.data?.total ?? 0} 个`)
@@ -137,7 +198,7 @@ export default function AnalysisTab() {
   const runPrediction = async (predictor: string) => {
     setRunningKey(`ml:${predictor}`)
     try {
-      const res = await mlApi.run(predictor)
+      const res = await mlApi.run(predictor, scenario)
       setMLPredictions(mergeByKey(mlPredictions, res.data as MLPrediction, 'predictor'))
       if (res.data?.world) setAnalysisWorld(res.data.world)
       addAlert('info', `ML 预测完成: ${predictor}`)
@@ -151,7 +212,7 @@ export default function AnalysisTab() {
   const runAllPredictions = async () => {
     setBulkRunning('ml')
     try {
-      const res = await mlApi.runAll()
+      const res = await mlApi.runAll(scenario)
       setMLPredictions(mergeList(mlPredictions, res.data?.predictions ?? [], 'predictor'))
       if (res.data?.world) setAnalysisWorld(res.data.world)
       addAlert('info', `ML 预测器批量运行完成: ${res.data?.total ?? 0} 个`)
@@ -194,6 +255,86 @@ export default function AnalysisTab() {
         </div>
         <div style={{ ...mutedText, marginTop: 10 }}>
           主航线: {displayWorldItem(analysisWorld.primary_route)} / 主船舶: {displayWorldItem(analysisWorld.primary_vessel)}
+        </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 8,
+            marginTop: 10,
+          }}
+        >
+          <div style={{ ...mutedText, borderTop: '1px solid rgba(148,163,184,0.16)', paddingTop: 8 }}>
+            数据模式: <span style={{ color: '#f8fafc' }}>{analysisWorld.data_mode ?? 'built_in_sample'}</span>
+            <br />
+            新鲜度: {analysisWorld.data_freshness ?? 'static_code_seed'}
+          </div>
+          <div style={{ ...mutedText, borderTop: '1px solid rgba(148,163,184,0.16)', paddingTop: 8 }}>
+            求解性质: {analysisWorld.analysis_truth_level?.optimization ?? '真实函数 + 样例输入'}
+            <br />
+            ML 性质: {analysisWorld.analysis_truth_level?.ml ?? '轻量预测器 + 样例历史'}
+          </div>
+        </div>
+        <div style={{ ...mutedText, marginTop: 8 }}>
+          {analysisWorld.source_note ?? '当前分析使用内置样例世界模型，非实时生产数据。'}
+        </div>
+        {analysisWorld.data_sources && (
+          <div style={{ ...mutedText, marginTop: 6 }}>
+            来源: {analysisWorld.data_sources.slice(0, 3).join(' / ')}
+          </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          border: '1px solid rgba(148,163,184,0.14)',
+          background: 'rgba(15,23,42,0.52)',
+          borderRadius: 8,
+          padding: 12,
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
+          <div>
+            <div style={sectionTitle}>Scenario Inputs</div>
+            <div style={{ ...mutedText, marginTop: 4 }}>
+              这些参数会随“运行”请求传给优化求解器和 ML 预测器。
+            </div>
+          </div>
+          <button
+            style={{ ...buttonStyle, minWidth: 72 }}
+            disabled={disabled}
+            onClick={() => setScenario({
+              fuel_price_per_ton: analysisWorld.scenario_defaults?.fuel_price_per_ton ?? 600,
+              carbon_price: analysisWorld.scenario_defaults?.carbon_price ?? 90,
+              demand_growth_pct: analysisWorld.scenario_defaults?.demand_growth_pct ?? 4.2,
+              congestion_multiplier: analysisWorld.scenario_defaults?.congestion_multiplier ?? 1,
+              reliability_target: analysisWorld.scenario_defaults?.reliability_target ?? 0.9,
+            })}
+          >
+            重置
+          </button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 10 }}>
+          {[
+            ['fuel_price_per_ton', '燃油价 $/t'],
+            ['carbon_price', '碳价 $/t'],
+            ['demand_growth_pct', '需求增长 %'],
+            ['congestion_multiplier', '拥堵倍率'],
+            ['reliability_target', '可靠性目标'],
+          ].map(([key, label]) => (
+            <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ color: 'rgba(203,213,225,0.62)', fontSize: 10 }}>{label}</span>
+              <input
+                style={inputStyle}
+                type="number"
+                step={key === 'reliability_target' || key === 'congestion_multiplier' ? '0.05' : '1'}
+                min={key === 'reliability_target' ? '0.5' : '0'}
+                max={key === 'reliability_target' ? '0.99' : undefined}
+                value={scenario[key as keyof ScenarioInputs]}
+                onChange={(event) => updateScenario(key as keyof ScenarioInputs, event.target.value)}
+              />
+            </label>
+          ))}
         </div>
       </div>
 
@@ -242,6 +383,10 @@ export default function AnalysisTab() {
                   目标: <span style={{ color: '#f8fafc' }}>{objective || '-'}</span>
                   <br />
                   范围: {formatScope(r.world_scope)}
+                  <br />
+                  场景: {compactScenario(r.scenario) || compactScenario(scenario)}
+                  <br />
+                  耗时: {formatSeconds(r.solve_time_seconds)}
                 </div>
                 <button
                   style={{ ...buttonStyle, opacity: disabled ? 0.55 : 1 }}
@@ -252,6 +397,7 @@ export default function AnalysisTab() {
                 </button>
               </div>
               {r.message && <div style={{ ...mutedText, color: r.success === false ? '#fca5a5' : '#a7f3d0', marginTop: 7 }}>{r.message}</div>}
+              {r.lineage?.disclaimer && <div style={{ ...mutedText, marginTop: 6 }}>{r.lineage.disclaimer}</div>}
             </div>
           )
         })}
@@ -302,6 +448,10 @@ export default function AnalysisTab() {
                   )}
                   <br />
                   范围: {formatScope(p.world_scope)}
+                  <br />
+                  场景: {compactScenario(p.scenario) || compactScenario(scenario)}
+                  <br />
+                  耗时: {formatSeconds(p.execution_time_seconds)}
                 </div>
                 <button
                   style={{ ...buttonStyle, background: 'rgba(168,85,247,0.13)', borderColor: 'rgba(216,180,254,0.24)', opacity: disabled ? 0.55 : 1 }}
@@ -312,6 +462,7 @@ export default function AnalysisTab() {
                 </button>
               </div>
               {p.message && <div style={{ ...mutedText, color: p.success === false ? '#fca5a5' : '#ddd6fe', marginTop: 7 }}>{p.message}</div>}
+              {p.lineage?.disclaimer && <div style={{ ...mutedText, marginTop: 6 }}>{p.lineage.disclaimer}</div>}
             </div>
           )
         })}

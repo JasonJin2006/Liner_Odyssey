@@ -170,3 +170,102 @@ class TestStatisticsAPI:
         assert data["total_vessels"] > 0
         assert data["total_ports"] > 0
         assert data["total_routes"] > 0
+
+
+class TestAnalysisAPI:
+    """优化与 ML 分析 API 测试"""
+
+    @pytest.mark.asyncio
+    async def test_optimization_results_expose_world_scenario_defaults(self, client):
+        """优化结果列表应暴露当前世界模型和可调场景默认值"""
+        resp = await client.get("/api/v1/optimization/results")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        world = data["world"]
+
+        assert data["total"] >= 10
+        assert world["data_mode"] == "built_in_sample"
+        assert world["analysis_truth_level"]["production_ready"] is False
+        assert world["scenario_defaults"] == {
+            "fuel_price_per_ton": 600.0,
+            "carbon_price": 90.0,
+            "demand_growth_pct": 4.2,
+            "congestion_multiplier": 1.0,
+            "reliability_target": 0.9,
+        }
+
+    @pytest.mark.asyncio
+    async def test_run_optimization_accepts_scenario_parameters(self, client):
+        """单个优化问题应使用请求体中的场景参数并返回 lineage"""
+        scenario = {
+            "fuel_price_per_ton": 720,
+            "carbon_price": 125,
+            "demand_growth_pct": 8.5,
+            "congestion_multiplier": 1.4,
+            "reliability_target": 0.95,
+        }
+
+        resp = await client.post(
+            "/api/v1/optimization/run/speed_optimization",
+            json={"parameters": scenario},
+        )
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+
+        assert data["problem"] == "speed_optimization"
+        assert data["success"] is True
+        assert data["scenario"]["fuel_price_per_ton"] == 720.0
+        assert data["scenario"]["carbon_price"] == 125.0
+        assert data["scenario"]["demand_growth_pct"] == 8.5
+        assert data["scenario"]["congestion_multiplier"] == 1.4
+        assert data["scenario"]["reliability_target"] == 0.95
+        assert data["scenario"]["demand_multiplier"] == pytest.approx(1.085)
+        assert data["lineage"]["scenario"] == data["scenario"]
+        assert data["lineage"]["model_class"] == "optimization_solver"
+        assert data["world"]["scenario_defaults"]["fuel_price_per_ton"] == 600.0
+
+    @pytest.mark.asyncio
+    async def test_run_ml_accepts_scenario_parameters(self, client):
+        """单个 ML 预测器应使用同一套场景参数并返回 lineage"""
+        scenario = {
+            "fuel_price_per_ton": 680,
+            "carbon_price": 110,
+            "demand_growth_pct": 6,
+            "congestion_multiplier": 1.25,
+            "reliability_target": 0.92,
+        }
+
+        resp = await client.post(
+            "/api/v1/ml/run/demand_forecast",
+            json={"parameters": scenario},
+        )
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+
+        assert data["predictor"] == "demand_forecast"
+        assert data["success"] is True
+        assert data["scenario"]["fuel_price_per_ton"] == 680.0
+        assert data["scenario"]["carbon_price"] == 110.0
+        assert data["scenario"]["demand_growth_pct"] == 6.0
+        assert data["scenario"]["congestion_multiplier"] == 1.25
+        assert data["scenario"]["reliability_target"] == 0.92
+        assert data["scenario"]["demand_multiplier"] == pytest.approx(1.06)
+        assert data["lineage"]["scenario"] == data["scenario"]
+        assert data["lineage"]["model_class"] == "lightweight_predictor"
+
+    @pytest.mark.asyncio
+    async def test_invalid_scenario_values_fall_back_to_defaults(self, client):
+        """无法转为数值的场景参数不应污染默认场景"""
+        resp = await client.post(
+            "/api/v1/optimization/run/speed_optimization",
+            json={"parameters": {"fuel_price_per_ton": "bad", "demand_growth_pct": "7.5"}},
+        )
+
+        assert resp.status_code == 200, resp.text
+        scenario = resp.json()["scenario"]
+        assert scenario["fuel_price_per_ton"] == 600.0
+        assert scenario["demand_growth_pct"] == 7.5
+        assert scenario["demand_multiplier"] == pytest.approx(1.075)

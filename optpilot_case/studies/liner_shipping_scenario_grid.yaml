@@ -1,0 +1,36 @@
+apiVersion: optpilot.io/v1
+config: study
+name: liner-shipping-scenario-grid
+description: Evaluate all Liner Odyssey optimization solvers and ML predictors through OptPilot.
+tags: [liner-shipping, scenario-grid, baseline]
+
+environmentConfig: ../environments/liner_shipping_analysis/environment.yaml
+methodConfig: ../methods/liner_scenario_grid/method.yaml
+
+objective:
+  metric: score
+  direction: minimize
+  secondaryMetrics:
+    - quality_index
+    - raw_objective
+    - baseline_objective
+    - solve_time_seconds
+    - solver_success
+    - ml_success
+    - ml_prediction
+    - ml_confidence
+
+budget:
+  maxTrials: 17
+  maxFailures: 1
+
+execution:
+  parallelism: 1
+  timeoutSeconds: 120
+
+evidence:
+  level: full
+  outputFileStorage: copy
+
+reproducibility:
+  seed: 0

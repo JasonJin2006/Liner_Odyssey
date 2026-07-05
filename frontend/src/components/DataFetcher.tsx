@@ -17,6 +17,23 @@ const THROTTLED_EVENTS: Record<string, number> = {
   VESSEL_AT_SEA: 3000,
 }
 
+function mergeAnalysisItems<T extends Record<string, any>>(current: T[], incoming: T[], key: keyof T): T[] {
+  const currentByKey = new Map(current.map((item) => [item[key], item]))
+  const incomingKeys = new Set(incoming.map((item) => item[key]))
+
+  const merged = incoming.map((item) => {
+    const existing = currentByKey.get(item[key])
+    if (!existing) return item
+    return { ...item, ...existing }
+  })
+
+  current.forEach((item) => {
+    if (!incomingKeys.has(item[key])) merged.push(item)
+  })
+
+  return merged
+}
+
 /**
  * DataFetcher — 纯数据层组件，不渲染 UI。
  *
@@ -366,8 +383,11 @@ export default function DataFetcher() {
           world_scope: r.world_scope,
           objective_description: r.objective_description,
           simulation_inputs: r.simulation_inputs,
+          solve_time_seconds: r.solve_time_seconds,
+          scenario: r.scenario,
+          lineage: r.lineage,
         }))
-        setOptimizationResults(results)
+        setOptimizationResults(mergeAnalysisItems(useGlobalStore.getState().optimizationResults, results, 'problem'))
       }
       if (optRes?.data?.world) setAnalysisWorld(optRes.data.world)
 
@@ -389,8 +409,11 @@ export default function DataFetcher() {
           task: p.task,
           feature_importance: p.feature_importance,
           model_info: p.model_info,
+          execution_time_seconds: p.execution_time_seconds,
+          scenario: p.scenario,
+          lineage: p.lineage,
         }))
-        setMLPredictions(predictions)
+        setMLPredictions(mergeAnalysisItems(useGlobalStore.getState().mlPredictions, predictions, 'predictor'))
       }
       if (mlRes?.data?.world) setAnalysisWorld(mlRes.data.world)
     } finally {

@@ -13,6 +13,15 @@ from ..optimization.base import ProblemConfig, ProblemResult
 from ..ml.base import PredictionResult, PredictorConfig
 
 
+DEFAULT_SCENARIO = {
+    "fuel_price_per_ton": 600.0,
+    "carbon_price": 90.0,
+    "demand_growth_pct": 4.2,
+    "congestion_multiplier": 1.0,
+    "reliability_target": 0.9,
+}
+
+
 def _jsonify(value: Any) -> Any:
     if is_dataclass(value):
         return _jsonify(asdict(value))
@@ -45,6 +54,22 @@ def world_snapshot(loader: DataLoader) -> dict[str, Any]:
     vessel = _first_vessel(loader)
     regions = sorted({p.region.value for p in loader.ports.values()})
     return {
+        "data_mode": "built_in_sample",
+        "data_freshness": "static_code_seed",
+        "source_note": "当前世界模型由代码内置样例数据加载，不是实时数据库或外部 API。",
+        "data_sources": [
+            "backend/liner_odyssey/data/ports.py",
+            "backend/liner_odyssey/data/vessels.py",
+            "backend/liner_odyssey/data/routes.py",
+            "backend/liner_odyssey/data/trade_lanes.py",
+            "backend/liner_odyssey/data/ports_data/*.py",
+        ],
+        "scenario_defaults": DEFAULT_SCENARIO,
+        "analysis_truth_level": {
+            "optimization": "真实求解函数 + 小规模样例输入",
+            "ml": "统计/规则/物理公式预测 + 合成历史样本",
+            "production_ready": False,
+        },
         "ports": len(loader.ports),
         "routes": len(loader.routes),
         "vessels": len(loader.vessels),
@@ -89,6 +114,32 @@ def world_snapshot(loader: DataLoader) -> dict[str, Any]:
     }
 
 
+def scenario_from_overrides(overrides: dict[str, Any] | None = None) -> dict[str, float]:
+    scenario = DEFAULT_SCENARIO.copy()
+    for key in scenario:
+        if overrides and key in overrides:
+            try:
+                scenario[key] = float(overrides[key])
+            except (TypeError, ValueError):
+                pass
+    scenario["demand_multiplier"] = 1 + scenario["demand_growth_pct"] / 100
+    return scenario
+
+
+def analysis_lineage(kind: str, scenario: dict[str, Any], scope: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "data_mode": "built_in_sample",
+        "source": "DataLoader.load_default()",
+        "scenario": scenario,
+        "scope": scope,
+        "disclaimer": (
+            "当前结果由内置样例世界模型和可调场景参数计算得到；"
+            "适合验证交互与算法链路，不代表真实生产业务数据。"
+        ),
+        "model_class": "optimization_solver" if kind == "optimization" else "lightweight_predictor",
+    }
+
+
 def _world_legs(loader: DataLoader, limit: int = 8) -> list[dict[str, Any]]:
     legs = []
     for route in loader.routes.values():
@@ -129,6 +180,7 @@ def _vessel_type_options(loader: DataLoader):
 
 def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[str, Any] | None = None):
     overrides = overrides or {}
+    scenario = scenario_from_overrides(overrides)
 
     if name == "speed_optimization":
         from ..optimization.problems.speed_optimization import (
@@ -160,7 +212,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 name=name,
                 parameters={
                     "solver": overrides.get("solver", "analytic"),
-                    "fuel_price_per_ton": overrides.get("fuel_price_per_ton", 600.0),
+                    "fuel_price_per_ton": scenario["fuel_price_per_ton"],
                     "fuel_cons_at_design": vessel.fuel_consumption_at_design if vessel else 150.0,
                     "time_value_factor": overrides.get("time_value_factor", 2500.0),
                 },
@@ -186,7 +238,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                     required_frequency=route.weekly_frequency,
                     min_capacity_teu=max(route.vessel_requirements.get("min_teu", 0), 1000),
                     max_capacity_teu=route.vessel_requirements.get("max_teu", 24000),
-                    current_capacity_teu=route.required_vessels() * 1000,
+                    current_capacity_teu=route.required_vessels() * 1000 * scenario["demand_multiplier"],
                     priority=idx + 1,
                 )
             )
@@ -211,9 +263,9 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
             PortBunkerInfo(
                 port_code=p.code,
                 port_name=p.name,
-                vlsfo_price=560 + i * 18,
-                hfo_price=520 + i * 16,
-                mgo_price=740 + i * 20,
+                vlsfo_price=scenario["fuel_price_per_ton"] + i * 18,
+                hfo_price=max(scenario["fuel_price_per_ton"] - 40, 1) + i * 16,
+                mgo_price=scenario["fuel_price_per_ton"] + 180 + i * 20,
                 is_scheduled=True,
                 is_eca_port=p.region.value in {"北欧", "美西", "美东"},
             )
@@ -271,7 +323,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                     CommodityDemand(
                         origin=route.rotation[0],
                         destination=route.rotation[-1],
-                        demand_teu=900 + 100 * len(commodities),
+                        demand_teu=(900 + 100 * len(commodities)) * scenario["demand_multiplier"],
                         revenue_per_teu=1400,
                         max_delivery_days=42,
                     )
@@ -308,7 +360,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                         booking_id=f"BKG-{i+1}",
                         origin=route.rotation[i],
                         destination=route.rotation[-1],
-                        teu=180 + i * 40,
+                        teu=(180 + i * 40) * scenario["demand_multiplier"],
                         revenue=450000 + i * 50000,
                         penalty=30000,
                         priority=i + 1,
@@ -329,7 +381,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
         balances = [
             PortBalance(
                 port_id=p.code,
-                surplus_teu=(600 if i % 2 == 0 else -500),
+                surplus_teu=(600 if i % 2 == 0 else -500) * scenario["demand_multiplier"],
                 storage_cost=8 + i,
                 is_overflow=i % 2 == 0,
             )
@@ -361,8 +413,8 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 port_id=p.code,
                 port_name=p.name,
                 gross_revenue=250000 + i * 65000,
-                calling_cost=60000 + p.congestion_factor * 12000,
-                cargo_volume_teu=350 + i * 80,
+                calling_cost=60000 + p.congestion_factor * scenario["congestion_multiplier"] * 12000,
+                cargo_volume_teu=(350 + i * 80) * scenario["demand_multiplier"],
                 is_mandatory=i in (0, len(ports) - 1),
                 strategic_weight=1.0 + i * 0.08,
             )
@@ -389,7 +441,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 origin=leg.origin_port,
                 destination=leg.destination_port,
                 base_transit_hours=leg.transit_time_hours,
-                mean_delay_hours=4 + i * 1.5,
+                mean_delay_hours=(4 + i * 1.5) * scenario["congestion_multiplier"],
                 std_delay_hours=2 + i * 0.5,
                 cost_per_hour=1000,
                 delay_penalty_per_hour=3500,
@@ -402,13 +454,13 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 parameters={
                     "solver": "service_level",
                     "max_cycle_days": 42,
-                    "reliability_target": 0.9,
+                    "reliability_target": scenario["reliability_target"],
                 },
             )
         )
         problem.configure(
             segments=segments,
-            constraint=ScheduleConstraint(max_cycle_days=42, min_schedule_reliability=0.9),
+            constraint=ScheduleConstraint(max_cycle_days=42, min_schedule_reliability=scenario["reliability_target"]),
         )
         return problem, {"segments": len(segments)}
 
@@ -443,7 +495,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 parameters={
                     "solver": "cost_optimal",
                     "cii_reduction_pct": 18,
-                    "carbon_price": 90,
+                    "carbon_price": scenario["carbon_price"],
                 },
             )
         )
@@ -454,7 +506,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
                 year=2026,
                 cii_target=13.0,
                 cii_reduction_rate=0.18,
-                carbon_price=90,
+                carbon_price=scenario["carbon_price"],
             ),
         )
         return problem, {"vessels": len(vessels), "fuel_options": len(fuels)}
@@ -472,7 +524,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
             PortCandidate(
                 code=p.code,
                 name=p.name,
-                demand_teu=500 + i * 140,
+                demand_teu=(500 + i * 140) * scenario["demand_multiplier"],
                 port_charge_per_call=p.pilotage_charge + p.towage_charge,
                 min_weekly_calls=0,
                 max_weekly_calls=3,
@@ -491,8 +543,8 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
             for opt in _vessel_type_options(loader)[:4]
         ]
         demands = [
-            DemandPair(ports[0].code, ports[-1].code, 1200, 1500),
-            DemandPair(ports[1].code, ports[-2].code, 800, 1200),
+            DemandPair(ports[0].code, ports[-1].code, 1200 * scenario["demand_multiplier"], 1500),
+            DemandPair(ports[1].code, ports[-2].code, 800 * scenario["demand_multiplier"], 1200),
         ] if len(ports) >= 4 else []
         problem = LinerShippingNetworkDesignProblem(
             ProblemConfig(name=name, parameters={"solver_mode": "heuristic"})
@@ -506,6 +558,7 @@ def configure_problem_from_world(name: str, loader: DataLoader, overrides: dict[
 def run_problem_from_world(name: str, loader: DataLoader, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     problem, scope = configure_problem_from_world(name, loader, overrides)
     desc = problem.describe()
+    scenario = scenario_from_overrides(overrides)
     started = perf_counter()
     result: ProblemResult = problem.solve()
     elapsed = perf_counter() - started
@@ -522,6 +575,9 @@ def run_problem_from_world(name: str, loader: DataLoader, overrides: dict[str, A
         "solve_time_seconds": result.solve_time_seconds or elapsed,
         "world_scope": scope,
         "parameters": desc.get("parameters", []),
+        "lineage": analysis_lineage("optimization", scenario, scope),
+        "scenario": scenario,
+        "world": world_snapshot(loader),
     }
 
 
@@ -532,6 +588,7 @@ def _date_series(days: int = 8):
 
 def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dict[str, Any] | None = None):
     overrides = overrides or {}
+    scenario = scenario_from_overrides(overrides)
     route = _first_route(loader)
     vessel = _first_vessel(loader)
 
@@ -541,7 +598,14 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
         origin = route.rotation[0] if route else "CNSHA"
         dest = route.rotation[-1] if route else "NLRTM"
         history = [
-            HistoricalDemand(route.id if route else "R1", origin, dest, dt, 900 + i * 55, "headhaul")
+            HistoricalDemand(
+                route.id if route else "R1",
+                origin,
+                dest,
+                dt,
+                (900 + i * 55) * scenario["demand_multiplier"],
+                "headhaul",
+            )
             for i, dt in enumerate(_date_series())
         ]
         inputs = [
@@ -568,7 +632,7 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
                 waiting_hours=3 + i,
                 berthing_hours=18 + i * 2,
                 vessel_teu=vessel.capacity_teu if vessel else 12000,
-                cargo_teu=800 + i * 120,
+                cargo_teu=(800 + i * 120) * scenario["demand_multiplier"],
             )
             for i, (p, dt) in enumerate(zip(ports * 3, _date_series(12)))
         ]
@@ -577,9 +641,9 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
                 port_id=p.code,
                 vessel_type=vessel.vessel_type.value if vessel else "ULCS",
                 vessel_teu=vessel.capacity_teu if vessel else 12000,
-                expected_cargo_teu=1000,
+                expected_cargo_teu=1000 * scenario["demand_multiplier"],
                 season="summer",
-                congestion_index=min(p.congestion_factor / 2, 1),
+                congestion_index=min(p.congestion_factor / 2 * scenario["congestion_multiplier"], 1),
                 weather_severity=0.2,
             )
             for p in ports[:2]
@@ -601,7 +665,7 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
                 design_speed_knots=vessel.design_speed_knots if vessel else 20,
                 current_position_ratio=0.25,
                 weather_factor=1.05,
-                port_congestion_hours=4,
+                port_congestion_hours=4 * scenario["congestion_multiplier"],
             )
         ]
         predictor = ETAEstimationPredictor(PredictorConfig(name=name))
@@ -621,7 +685,7 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
                 econ_speed_knots=vessel.min_speed_knots + 4 if vessel else 18,
                 remaining_distance_nm=leg.distance_nm if leg else 500,
                 available_hours=max((leg.distance_nm if leg else 500) / 18, 1),
-                fuel_price_per_ton=600,
+                fuel_price_per_ton=scenario["fuel_price_per_ton"],
                 daily_fuel_consumption_tpd=vessel.fuel_consumption_at_design if vessel else 100,
                 weather_factor=1.0,
                 load_factor=0.82,
@@ -678,10 +742,10 @@ def configure_predictor_from_world(name: str, loader: DataLoader, overrides: dic
         origin = route.rotation[0] if route else "CNSHA"
         dest = route.rotation[-1] if route else "NLRTM"
         history = [
-            FlowRecord(origin, dest, dt, 700 + i * 35, "export")
+            FlowRecord(origin, dest, dt, (700 + i * 35) * scenario["demand_multiplier"], "export")
             for i, dt in enumerate(_date_series(10))
         ]
-        inputs = [FlowPredictionInput(origin, dest, forecast_months=3, trade_growth_pct=4.2)]
+        inputs = [FlowPredictionInput(origin, dest, forecast_months=3, trade_growth_pct=scenario["demand_growth_pct"])]
         predictor = ContainerFlowPredictor(PredictorConfig(name=name, parameters={"method": "timeseries"}))
         predictor.configure(history, inputs)
         return predictor, {"od_pairs": len(inputs), "history_points": len(history)}
@@ -712,6 +776,7 @@ def _primary_prediction_value(predictions: Any) -> float:
 def run_predictor_from_world(name: str, loader: DataLoader, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     predictor, scope = configure_predictor_from_world(name, loader, overrides)
     desc = predictor.describe()
+    scenario = scenario_from_overrides(overrides)
     started = perf_counter()
     result: PredictionResult = predictor.predict()
     elapsed = perf_counter() - started
@@ -729,4 +794,7 @@ def run_predictor_from_world(name: str, loader: DataLoader, overrides: dict[str,
         "execution_time_seconds": result.execution_time_seconds or elapsed,
         "world_scope": scope,
         "parameters": desc.get("parameters", []),
+        "lineage": analysis_lineage("ml", scenario, scope),
+        "scenario": scenario,
+        "world": world_snapshot(loader),
     }

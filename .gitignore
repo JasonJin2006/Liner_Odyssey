@@ -39,6 +39,7 @@ data/processed/*
 
 # Logs
 *.log
+.optpilot_runs/
 
 # Docker
 docker/postgres-data/

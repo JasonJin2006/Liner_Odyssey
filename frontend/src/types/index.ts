@@ -81,6 +81,9 @@ export interface OptimizationResult {
   world_scope?: Record<string, any>
   objective_description?: string
   simulation_inputs?: Record<string, any>
+  solve_time_seconds?: number
+  scenario?: Record<string, number>
+  lineage?: Record<string, any>
 }
 
 export interface MLPrediction {
@@ -99,14 +102,23 @@ export interface MLPrediction {
   task?: string
   feature_importance?: Record<string, number>
   model_info?: Record<string, any>
+  execution_time_seconds?: number
+  scenario?: Record<string, number>
+  lineage?: Record<string, any>
 }
 
 export interface AnalysisWorld {
   ports?: number
   routes?: number
   vessels?: number
-  primary_route?: string
-  primary_vessel?: string
+  data_mode?: string
+  data_freshness?: string
+  source_note?: string
+  data_sources?: string[]
+  scenario_defaults?: Record<string, number>
+  analysis_truth_level?: Record<string, any>
+  primary_route?: string | Record<string, any>
+  primary_vessel?: string | Record<string, any>
   coverage?: Record<string, string[]>
   [key: string]: any
 }
