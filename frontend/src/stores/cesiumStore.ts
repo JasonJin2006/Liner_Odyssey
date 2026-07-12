@@ -21,6 +21,8 @@ interface CesiumStore {
   selectedEntity: SpatialSelection | null
 
   // ---- 图层可见性 ----
+  showVessels: boolean
+  showPorts: boolean
   showVesselLabels: boolean
   showPortLabels: boolean
   showRoutes: boolean
@@ -38,6 +40,7 @@ interface CesiumStore {
   updateVessel: (id: string, pos: Partial<VesselPosition>) => void
   setPorts: (p: PortInfo[]) => void
   setRoutes: (r: RouteSegment[]) => void
+  updateRouteWaypoints: (routeId: string, waypoints: [number, number][]) => void
   setEcaZones: (z: ECAZone[]) => void
 
   setSelectedEntityId: (id: string | null) => void
@@ -45,6 +48,8 @@ interface CesiumStore {
   setFocusType: (t: 'vessel' | 'port' | 'route' | null) => void
   selectEntity: (entity: SpatialSelection | null) => void
 
+  toggleVessels: () => void
+  togglePorts: () => void
   toggleVesselLabels: () => void
   togglePortLabels: () => void
   toggleRoutes: () => void
@@ -65,8 +70,10 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
   cameraTrackId: null,
   focusType: null,
   selectedEntity: null,
-  showVesselLabels: true,
-  showPortLabels: true,
+  showVessels: true,
+  showPorts: true,
+  showVesselLabels: false,
+  showPortLabels: false,
   showRoutes: true,
   showECA: false,
   showHeatmap: false,
@@ -82,6 +89,20 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
     })),
   setPorts: (ports) => set({ ports }),
   setRoutes: (routes) => set({ routes }),
+  updateRouteWaypoints: (routeId, waypoints) =>
+    set((s) => ({
+      routes: s.routes.map((route) => (route.id === routeId ? { ...route, waypoints } : route)),
+      selectedEntity: s.selectedEntity?.type === 'route' && s.selectedEntity.id === routeId
+        ? {
+          ...s.selectedEntity,
+          data: {
+            ...s.selectedEntity.data,
+            waypoints: waypoints.length,
+            waypointList: waypoints,
+          },
+        }
+        : s.selectedEntity,
+    })),
   setEcaZones: (ecaZones) => set({ ecaZones }),
 
   setSelectedEntityId: (selectedEntityId) => set({ selectedEntityId }),
@@ -95,6 +116,8 @@ export const useCesiumStore = create<CesiumStore>((set) => ({
       : null,
   }),
 
+  toggleVessels: () => set((s) => ({ showVessels: !s.showVessels })),
+  togglePorts: () => set((s) => ({ showPorts: !s.showPorts })),
   toggleVesselLabels: () => set((s) => ({ showVesselLabels: !s.showVesselLabels })),
   togglePortLabels: () => set((s) => ({ showPortLabels: !s.showPortLabels })),
   toggleRoutes: () => set((s) => ({ showRoutes: !s.showRoutes })),

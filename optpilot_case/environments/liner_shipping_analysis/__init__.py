@@ -1,2 +1,0 @@
-"""Liner shipping OptPilot environment."""
-

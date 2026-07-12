@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSimulationStore } from '../../stores/simulationStore'
 import { useAlertStore } from '../../stores/alertStore'
-import { simulationApi } from '../../api/client'
+import { simulationApi, worldApi } from '../../api/client'
 
 const SPEEDS = [1, 5, 30, 60]
+const AIS_SOURCES = ['AISStream']
 const BTN_STYLE_BASE: React.CSSProperties = {
   borderRadius: 5,
   minWidth: 34,
@@ -20,9 +21,26 @@ export default function TimelineBar() {
   const { status, simTime, online, setStatus, setSimTime } = useSimulationStore()
   const addAlert = useAlertStore((s) => s.addAlert)
   const [pendingAction, setPendingAction] = useState<'start' | 'pause' | 'stop' | 'speed' | null>(null)
+  const [worldMode, setWorldMode] = useState<'simulation' | 'live_ais'>('simulation')
   const pendingActionRef = useRef<typeof pendingAction>(null)
 
   const controlsLocked = !online || status === 'finished' || pendingAction !== null
+
+  useEffect(() => {
+    const refreshMode = () => {
+      worldApi.getMode()
+        .then((res) => {
+          const mode = res.data?.mode
+          if (mode === 'simulation' || mode === 'live_ais') {
+            setWorldMode(mode)
+          }
+        })
+        .catch(() => undefined)
+    }
+    refreshMode()
+    window.addEventListener('liner-odyssey-world-mode-change', refreshMode)
+    return () => window.removeEventListener('liner-odyssey-world-mode-change', refreshMode)
+  }, [])
 
   const beginAction = useCallback((action: NonNullable<typeof pendingAction>) => {
     if (pendingActionRef.current) return false
@@ -113,6 +131,80 @@ export default function TimelineBar() {
     },
     [simTime, addAlert, beginAction, endAction, online, setSimTime, status],
   )
+
+  if (worldMode === 'live_ais') {
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          top: 20,
+          left: 20,
+          zIndex: 10,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          background:
+            'linear-gradient(180deg, rgba(15,31,45,0.92), rgba(7,15,25,0.88))',
+          border: '1px solid rgba(115,205,220,0.22)',
+          borderRadius: 10,
+          padding: '7px 10px',
+          boxShadow:
+            '0 16px 40px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.06)',
+          backdropFilter: 'blur(16px)',
+        }}
+      >
+        <span
+          style={{
+            color: '#f4fbff',
+            fontSize: 13,
+            fontWeight: 700,
+            minWidth: 86,
+            letterSpacing: 0,
+          }}
+        >
+          AIS 数据源
+        </span>
+        {AIS_SOURCES.map((source) => (
+          <button
+            key={source}
+            style={{
+              ...BTN_STYLE_BASE,
+              minWidth: 82,
+              background: 'linear-gradient(180deg, rgba(92,210,224,0.24), rgba(53,135,170,0.18))',
+              borderColor: 'rgba(101,218,232,0.72)',
+              color: '#eaffff',
+              cursor: 'default',
+              boxShadow: '0 0 16px rgba(70,190,210,0.18)',
+            }}
+          >
+            {source}
+          </button>
+        ))}
+        <button
+          disabled
+          title="预留更多 AIS 源"
+          style={{
+            ...BTN_STYLE_BASE,
+            minWidth: 34,
+            opacity: 0.45,
+            cursor: 'not-allowed',
+          }}
+        >
+          +
+        </button>
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            background: online ? '#48d699' : '#888',
+            flexShrink: 0,
+            boxShadow: online ? '0 0 14px rgba(72,214,153,0.75)' : 'none',
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div

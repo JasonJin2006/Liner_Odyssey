@@ -17,6 +17,200 @@ const THROTTLED_EVENTS: Record<string, number> = {
   VESSEL_AT_SEA: 3000,
 }
 
+type PortCoordinate = {
+  longitude: number
+  latitude: number
+  name: string
+}
+
+type LonLat = [number, number]
+const ROUTE_OVERRIDE_STORAGE_KEY = 'liner-odyssey-route-overrides'
+
+const SEA_GATES: Record<string, LonLat> = {
+  malacca: [101.18, 2.25],
+  taiwanStraitNorth: [121.35, 25.3],
+  taiwanStraitSouth: [118.35, 22.45],
+  southChinaSeaNorth: [114.0, 19.2],
+  southChinaSeaSouth: [109.0, 8.5],
+  eastChinaSea: [128.5, 30.5],
+  sriLankaSouth: [80.1, 5.65],
+  hormuz: [56.45, 26.45],
+  babElMandeb: [43.35, 12.6],
+  suezSouth: [32.56, 29.9],
+  suezNorth: [32.34, 31.25],
+  gibraltar: [-5.35, 36.0],
+  panamaPacific: [-79.92, 8.9],
+  panamaAtlantic: [-79.55, 9.35],
+  capeGoodHope: [18.45, -34.35],
+  northPacificWest: [150.0, 35.5],
+  northPacificEast: [-145.0, 39.0],
+  northAtlanticEast: [-10.0, 49.0],
+  northAtlanticWest: [-48.0, 43.0],
+  westAfrica: [-10.0, 12.0],
+  southAtlantic: [-18.0, -28.0],
+}
+
+const ASIA = new Set(['CN', 'HK', 'JP', 'KR', 'VN', 'SG', 'MY', 'ID'])
+const EUROPE = new Set(['BE', 'DE', 'ES', 'FR', 'GB', 'GR', 'IT', 'NL', 'TR'])
+const NW_EUROPE = new Set(['BE', 'DE', 'FR', 'GB', 'NL'])
+const MIDDLE_EAST = new Set(['AE', 'OM', 'SA'])
+const US_WEST = new Set(['USLAX', 'USLGB', 'USSEA'])
+const US_EAST = new Set(['USNYC', 'USNOR', 'USSAV', 'USCHS'])
+const SOUTH_AMERICA = new Set(['AR', 'BR', 'CL', 'PE'])
+const AFRICA = new Set(['CI', 'MG', 'NG', 'ZA'])
+const MALACCA_LOCAL = new Set(['ID', 'MY', 'SG'])
+
+function codeCountry(code: string): string {
+  return code.slice(0, 2).toUpperCase()
+}
+
+function appendWaypoint(target: LonLat[], point: LonLat) {
+  const last = target[target.length - 1]
+  if (last && Math.abs(last[0] - point[0]) < 0.001 && Math.abs(last[1] - point[1]) < 0.001) return
+  target.push(point)
+}
+
+function getRouteWaypointOverrides(): Record<string, LonLat[]> {
+  try {
+    const raw = window.localStorage.getItem(ROUTE_OVERRIDE_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return {}
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, value]) => (
+        Array.isArray(value)
+        && value.length >= 2
+        && value.every((item) => (
+          Array.isArray(item)
+          && item.length === 2
+          && typeof item[0] === 'number'
+          && typeof item[1] === 'number'
+        ))
+      )),
+    ) as Record<string, LonLat[]>
+  } catch {
+    return {}
+  }
+}
+
+function isNorthWestEurope(code: string): boolean {
+  return NW_EUROPE.has(codeCountry(code))
+}
+
+function seaLegWaypoints(originCode: string, destinationCode: string): LonLat[] {
+  const originCountry = codeCountry(originCode)
+  const destinationCountry = codeCountry(destinationCode)
+  const originAsia = ASIA.has(originCountry)
+  const destinationAsia = ASIA.has(destinationCountry)
+  const originEurope = EUROPE.has(originCountry)
+  const destinationEurope = EUROPE.has(destinationCountry)
+  const originMiddleEast = MIDDLE_EAST.has(originCountry)
+  const destinationMiddleEast = MIDDLE_EAST.has(destinationCountry)
+  const originSouthAmerica = SOUTH_AMERICA.has(originCountry)
+  const destinationSouthAmerica = SOUTH_AMERICA.has(destinationCountry)
+  const originAfrica = AFRICA.has(originCountry)
+  const destinationAfrica = AFRICA.has(destinationCountry)
+  const gates: (keyof typeof SEA_GATES)[] = []
+
+  if (US_WEST.has(originCode) && US_EAST.has(destinationCode)) {
+    return [SEA_GATES.panamaPacific, SEA_GATES.panamaAtlantic]
+  }
+  if (US_EAST.has(originCode) && US_WEST.has(destinationCode)) {
+    return [SEA_GATES.panamaAtlantic, SEA_GATES.panamaPacific]
+  }
+
+  if ((originAsia && destinationEurope) || (originEurope && destinationAsia)) {
+    if (!MALACCA_LOCAL.has(originCountry) && !MALACCA_LOCAL.has(destinationCountry)) {
+      gates.push('southChinaSeaNorth', 'southChinaSeaSouth')
+    }
+    gates.push('malacca', 'sriLankaSouth', 'babElMandeb', 'suezSouth', 'suezNorth')
+    if (isNorthWestEurope(originCode) || isNorthWestEurope(destinationCode)) gates.push('gibraltar')
+    return originEurope ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((originAsia && destinationMiddleEast) || (originMiddleEast && destinationAsia)) {
+    if (!MALACCA_LOCAL.has(originCountry) && !MALACCA_LOCAL.has(destinationCountry)) {
+      gates.push('southChinaSeaNorth', 'southChinaSeaSouth')
+    }
+    if (originAsia || destinationAsia) gates.push('malacca')
+    gates.push('sriLankaSouth')
+    if (originCode.startsWith('AE') || destinationCode.startsWith('AE')) gates.push('hormuz')
+    if (originCode === 'SAJED' || destinationCode === 'SAJED') gates.push('babElMandeb')
+    return originMiddleEast ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if (originAsia && destinationAsia) {
+    if (originCountry === 'CN' && destinationCountry === 'CN' && (originCode === 'CNSNZ' || destinationCode === 'CNSNZ')) {
+      const coastalGates: LonLat[] = [SEA_GATES.taiwanStraitNorth, SEA_GATES.taiwanStraitSouth]
+      return originCode === 'CNSNZ' ? coastalGates.reverse() : coastalGates
+    }
+    if ((originCountry === 'CN' || originCountry === 'HK' || originCountry === 'VN') && ['SG', 'MY', 'ID'].includes(destinationCountry)) {
+      return [SEA_GATES.southChinaSeaNorth, SEA_GATES.southChinaSeaSouth, SEA_GATES.malacca]
+    }
+    if ((destinationCountry === 'CN' || destinationCountry === 'HK' || destinationCountry === 'VN') && ['SG', 'MY', 'ID'].includes(originCountry)) {
+      return [SEA_GATES.malacca, SEA_GATES.southChinaSeaSouth, SEA_GATES.southChinaSeaNorth]
+    }
+    if (['JP', 'KR'].includes(originCountry) && ['CN', 'HK'].includes(destinationCountry)) {
+      return [SEA_GATES.eastChinaSea, SEA_GATES.taiwanStraitNorth]
+    }
+    if (['JP', 'KR'].includes(destinationCountry) && ['CN', 'HK'].includes(originCountry)) {
+      return [SEA_GATES.taiwanStraitNorth, SEA_GATES.eastChinaSea]
+    }
+  }
+
+  if ((originMiddleEast && destinationEurope) || (originEurope && destinationMiddleEast)) {
+    if (originCode.startsWith('AE') || destinationCode.startsWith('AE')) gates.push('hormuz')
+    gates.push('babElMandeb', 'suezSouth', 'suezNorth')
+    if (isNorthWestEurope(originCode) || isNorthWestEurope(destinationCode)) gates.push('gibraltar')
+    return originEurope ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((ASIA.has(originCountry) && US_WEST.has(destinationCode)) || (US_WEST.has(originCode) && ASIA.has(destinationCountry))) {
+    gates.push('northPacificWest', 'northPacificEast')
+    return US_WEST.has(originCode) ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((originEurope && US_EAST.has(destinationCode)) || (US_EAST.has(originCode) && destinationEurope)) {
+    gates.push('northAtlanticEast', 'northAtlanticWest')
+    return US_EAST.has(originCode) ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((originEurope && destinationAfrica) || (originAfrica && destinationEurope)) {
+    gates.push('gibraltar', 'westAfrica', 'capeGoodHope')
+    return originAfrica ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((originAfrica && destinationAsia) || (originAsia && destinationAfrica)) {
+    gates.push('capeGoodHope', 'sriLankaSouth', 'malacca')
+    return originAsia ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  if ((originMiddleEast && destinationSouthAmerica) || (originSouthAmerica && destinationMiddleEast)) {
+    gates.push('hormuz', 'sriLankaSouth', 'capeGoodHope', 'southAtlantic')
+    return originSouthAmerica ? gates.reverse().map((gate) => SEA_GATES[gate]) : gates.map((gate) => SEA_GATES[gate])
+  }
+
+  return []
+}
+
+function buildSeaRouteWaypoints(route: any, portByCode: Map<string, PortCoordinate>): LonLat[] {
+  const legs = Array.isArray(route.legs) && route.legs.length > 0
+    ? route.legs.map((leg: any) => [leg.origin_port, leg.destination_port])
+    : (Array.isArray(route.rotation) ? route.rotation.slice(0, -1).map((code: string, index: number) => [code, route.rotation[index + 1]]) : [])
+
+  const points: LonLat[] = []
+  for (const [originCode, destinationCode] of legs) {
+    const origin = portByCode.get(originCode)
+    const destination = portByCode.get(destinationCode)
+    if (!origin || !destination) continue
+
+    appendWaypoint(points, [origin.longitude, origin.latitude])
+    seaLegWaypoints(originCode, destinationCode).forEach((point) => appendWaypoint(points, point))
+    appendWaypoint(points, [destination.longitude, destination.latitude])
+  }
+  return points
+}
+
 function mergeAnalysisItems<T extends Record<string, any>>(current: T[], incoming: T[], key: keyof T): T[] {
   const currentByKey = new Map(current.map((item) => [item[key], item]))
   const incomingKeys = new Set(incoming.map((item) => item[key]))
@@ -309,6 +503,7 @@ export default function DataFetcher() {
 
         return {
           id: v.vessel_id ?? v.id ?? v.imo,
+          mmsi: v.mmsi,
           name: v.name ?? '',
           type: v.type ?? v.vessel_type ?? '',
           capacity: v.capacity ?? v.capacity_teu ?? 0,
@@ -377,6 +572,19 @@ export default function DataFetcher() {
       // ---- 5. 航线 ----
       const routeSegments: RouteSegment[] = routeData
         .map((r: any): RouteSegment | null => {
+          const seaWaypoints = buildSeaRouteWaypoints(r, portByCode)
+          if (seaWaypoints.length >= 2) {
+            const rotation = Array.isArray(r.rotation) ? r.rotation : []
+            return {
+              id: r.id,
+              name: r.name,
+              fromPort: r.fromPort ?? rotation[0] ?? seaWaypoints[0]?.join(',') ?? '',
+              toPort: r.toPort ?? rotation[rotation.length - 1] ?? seaWaypoints[seaWaypoints.length - 1]?.join(',') ?? '',
+              waypoints: seaWaypoints,
+              active: r.active ?? true,
+            }
+          }
+
           if (Array.isArray(r.waypoints) && r.waypoints.length >= 2) {
             return {
               id: r.id,
@@ -407,7 +615,12 @@ export default function DataFetcher() {
         })
         .filter((route: RouteSegment | null): route is RouteSegment => route !== null)
       if (hasRouteResponse && routeSegments.length > 0) {
-        setRoutes(routeSegments)
+        const routeOverrides = getRouteWaypointOverrides()
+        setRoutes(routeSegments.map((route) => (
+          routeOverrides[route.id]
+            ? { ...route, waypoints: routeOverrides[route.id] }
+            : route
+        )))
       }
       useCesiumStore.getState().setDataStatus({
         refreshedAt: new Date().toISOString(),
@@ -418,7 +631,8 @@ export default function DataFetcher() {
       if (statsRes?.data) setGlobalStats(statsRes.data)
 
       const running = d?.status === 'running'
-      pollRef.current = window.setTimeout(poll, running ? 1000 : 5000)
+      const liveAis = vesselListRes?.data?.position_source === 'aisstream'
+      pollRef.current = window.setTimeout(poll, liveAis ? 3000 : running ? 1000 : 5000)
     } catch (error) {
       useCesiumStore.getState().setDataStatus({
         error: error instanceof Error ? error.message : '实体数据刷新失败',
@@ -506,6 +720,14 @@ export default function DataFetcher() {
 
   useEffect(() => {
     let cancelled = false
+    const refreshOnWorldModeChange = () => {
+      if (pollRef.current) {
+        clearTimeout(pollRef.current)
+        pollRef.current = null
+      }
+      poll()
+      fetchAnalysis()
+    }
 
     async function init() {
       try {
@@ -534,8 +756,10 @@ export default function DataFetcher() {
     }
 
     init()
+    window.addEventListener('liner-odyssey-world-mode-change', refreshOnWorldModeChange)
     return () => {
       cancelled = true
+      window.removeEventListener('liner-odyssey-world-mode-change', refreshOnWorldModeChange)
       if (pollRef.current) clearTimeout(pollRef.current)
       if (analysisPollRef.current) clearInterval(analysisPollRef.current)
       disconnectWebSocket()

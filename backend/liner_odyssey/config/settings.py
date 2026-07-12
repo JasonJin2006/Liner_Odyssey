@@ -32,4 +32,12 @@ class Settings(BaseSettings):
     # 数据路径
     DATA_DIR: Path = Path(__file__).parent.parent.parent.parent / "data"
 
+    # AISStream.io realtime feed
+    AISSTREAM_ENABLED: bool = False
+    AISSTREAM_API_KEY: str = ""
+    AISSTREAM_BOUNDING_BOXES: str = "[[[-90.0, -180.0], [90.0, 180.0]]]"
+    AISSTREAM_MESSAGE_TYPES: str = '["PositionReport"]'
+    AISSTREAM_MAX_POSITIONS: int = 300
+    AISSTREAM_MAX_POSITION_AGE_SECONDS: int = 1800
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}

@@ -185,7 +185,7 @@ class TestAnalysisAPI:
         world = data["world"]
 
         assert data["total"] >= 10
-        assert world["data_mode"] == "built_in_sample"
+        assert world["data_mode"] == "sample_with_wpi_ports_and_ais_file"
         assert world["analysis_truth_level"]["production_ready"] is False
         assert world["scenario_defaults"] == {
             "fuel_price_per_ton": 600.0,
@@ -282,7 +282,8 @@ class TestDataSourceAPI:
         assert resp.status_code == 200
         data = resp.json()
 
-        assert data["active_mode"] == "built_in_sample"
+        assert data["active_mode"] == "simulation"
+        assert data["available_modes"] == ["simulation", "live_ais"]
         assert data["production_ready"] is False
         assert data["active_loader"] == "DataLoader.load_default()"
         assert data["counts"]["ports"] > 0

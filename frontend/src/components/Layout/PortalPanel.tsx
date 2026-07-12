@@ -3,7 +3,7 @@ import { useGlobalStore } from '../../stores/globalStore'
 import type { RightTab } from '../../types'
 
 const TABS: { key: RightTab; label: string }[] = [
-  { key: 'dashboard', label: '总览' },
+  { key: 'dashboard', label: '数据' },
   { key: 'events', label: '事件' },
   { key: 'analysis', label: '分析' },
   { key: 'details', label: '详情' },
@@ -124,7 +124,6 @@ export default function PortalPanel({ children }: PortalPanelProps) {
             )
           })}
         </div>
-
         {/* 内容区 */}
         <div
           style={{

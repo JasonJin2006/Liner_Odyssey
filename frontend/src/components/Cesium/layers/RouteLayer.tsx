@@ -16,9 +16,21 @@ import {
   ArcType,
 } from 'cesium'
 import type { Entity } from 'cesium'
+import type { Viewer as CesiumViewer } from 'cesium'
+
+const SEA_SURFACE_LINE_HEIGHT = 0
+const ROUTE_LABEL_HEIGHT = 0
 
 function routeMidpoint(waypoints: [number, number][]): [number, number] {
   return waypoints[Math.floor((waypoints.length - 1) / 2)] ?? waypoints[0]
+}
+
+function viewerUsable(viewer: CesiumViewer | null | undefined) {
+  try {
+    return !!viewer && !viewer.isDestroyed?.() && !!viewer.scene && !!viewer.entities
+  } catch {
+    return false
+  }
 }
 
 export default function RouteLayer() {
@@ -30,7 +42,7 @@ export default function RouteLayer() {
   const entityRefs = useRef<Map<string, Entity[]>>(new Map())
 
   useEffect(() => {
-    if (!viewer) return
+    if (!viewerUsable(viewer)) return
 
     const entities = viewer.entities
     const currentIds = new Set(showRoutes ? routes.map((route) => route.id) : [])
@@ -49,7 +61,7 @@ export default function RouteLayer() {
 
       const existing = entityRefs.current.get(route.id)
       const selected = selectedEntity?.type === 'route' && selectedEntity.id === route.id
-      const positions = route.waypoints.map(([lng, lat]) => Cartesian3.fromDegrees(lng, lat, 60000))
+      const positions = route.waypoints.map(([lng, lat]) => Cartesian3.fromDegrees(lng, lat, SEA_SURFACE_LINE_HEIGHT))
       const color = selected
         ? Color.fromCssColorString('#facc15')
         : route.active
@@ -61,17 +73,18 @@ export default function RouteLayer() {
         const [lineEntity, labelEntity] = existing
         if (lineEntity.polyline) {
           ;(lineEntity.polyline as any).positions = positions
-          ;(lineEntity.polyline as any).width = selected ? 8 : 5
+          ;(lineEntity.polyline as any).width = selected ? 6 : 3
+          ;(lineEntity.polyline as any).clampToGround = false
           ;(lineEntity.polyline as any).material = new PolylineGlowMaterialProperty({
             color,
-            glowPower: selected ? 0.55 : 0.38,
+            glowPower: selected ? 0.36 : 0.22,
           })
         }
         if (labelEntity.position) {
-          ;(labelEntity.position as any).setValue(Cartesian3.fromDegrees(labelLng, labelLat, 120000))
+          ;(labelEntity.position as any).setValue(Cartesian3.fromDegrees(labelLng, labelLat, ROUTE_LABEL_HEIGHT))
         }
         if (labelEntity.label) {
-          ;(labelEntity.label as any).text = route.name ?? route.id
+          ;(labelEntity.label as any).text = ''
           ;(labelEntity.label as any).fillColor = selected ? Color.fromCssColorString('#fef08a') : Color.WHITE
           ;(labelEntity.label as any).font = selected ? '12px sans-serif' : '10px sans-serif'
         }
@@ -82,12 +95,12 @@ export default function RouteLayer() {
         id: `route-${route.id}`,
         polyline: {
           positions,
-          width: selected ? 8 : 5,
+          width: selected ? 6 : 3,
           arcType: ArcType.GEODESIC,
           clampToGround: false,
           material: new PolylineGlowMaterialProperty({
             color,
-            glowPower: selected ? 0.55 : 0.38,
+            glowPower: selected ? 0.36 : 0.22,
           }),
         },
         properties: {
@@ -97,9 +110,9 @@ export default function RouteLayer() {
 
       const labelEntity = entities.add({
         id: `route-label-${route.id}`,
-        position: Cartesian3.fromDegrees(labelLng, labelLat, 120000),
+        position: Cartesian3.fromDegrees(labelLng, labelLat, ROUTE_LABEL_HEIGHT),
         label: {
-          text: route.name ?? route.id,
+          text: '',
           font: selected ? '12px sans-serif' : '10px sans-serif',
           fillColor: selected ? Color.fromCssColorString('#fef08a') : Color.WHITE,
           outlineColor: Color.fromCssColorString('#03121f'),
@@ -119,7 +132,7 @@ export default function RouteLayer() {
   }, [routes, showRoutes, viewer, selectedEntity])
 
   useEffect(() => {
-    if (!viewer) return
+    if (!viewerUsable(viewer)) return
     const handler = new ScreenSpaceEventHandler(viewer.scene.canvas)
     handler.setInputAction((click: any) => {
       const picked = viewer.scene.pick(click.position)
@@ -145,6 +158,7 @@ export default function RouteLayer() {
           fromPort: route.fromPort,
           toPort: route.toPort,
           waypoints: route.waypoints.length,
+          waypointList: route.waypoints,
           active: route.active,
           vesselCount: route.vesselCount,
           utilization: route.utilization,

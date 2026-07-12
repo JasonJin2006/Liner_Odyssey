@@ -1,2 +1,0 @@
-"""Scenario-grid OptPilot method."""
-

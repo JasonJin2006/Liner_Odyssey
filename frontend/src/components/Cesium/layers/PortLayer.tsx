@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCesiumStore } from '../../../stores/cesiumStore'
 import { usePortStore } from '../../../stores/portStore'
 import { useVesselStore } from '../../../stores/vesselStore'
@@ -13,29 +13,16 @@ import {
   ScreenSpaceEventType,
   NearFarScalar,
   Cartesian2,
+  HeightReference,
+  PolylineDashMaterialProperty,
 } from 'cesium'
 import type { Entity, Viewer as CesiumViewer } from 'cesium'
 
-// ============================================================
-// 港口区域 → 色点颜色映射
-// ============================================================
-const REGION_COLORS: Record<string, string> = {
-  '东亚':         '#ff6b6b',  // 红
-  '东南亚':       '#ffa726',  // 橙
-  '南亚':         '#ab47bc',  // 紫
-  '北欧':         '#42a5f5',  // 蓝
-  '地中海':       '#26c6da',  // 青
-  '美西':         '#66bb6a',  // 绿
-  '美东':         '#ef5350',  // 亮红
-  '美湾':         '#ff7043',  // 珊瑚
-  '南美':         '#7e57c2',  // 紫罗兰
-  '西非':         '#ffca28',  // 黄
-  '东非':         '#8d6e63',  // 棕
-  '中东':         '#26a69a',  // 青绿
-  '大洋洲':       '#5c6bc0',  // 靛蓝
-}
-
-const DEFAULT_COLOR = '#78909c'
+const MARKER_HEIGHT = 0
+const ROUTE_PLANE_HEIGHT = 0
+const MARKER_NEAR_DEPTH_TEST_DISTANCE = Number.POSITIVE_INFINITY
+const PORT_FOCUS_HEIGHT = 25_000
+const FRONT_SIDE_DOT_THRESHOLD = -0.05
 
 /** 根据泊位数决定色点大小 */
 function getPointSize(totalBerths: number): number {
@@ -45,8 +32,34 @@ function getPointSize(totalBerths: number): number {
   return 7
 }
 
+function focusOnLocation(viewer: CesiumViewer, longitude: number, latitude: number) {
+  viewer.camera.flyTo({
+    destination: Cartesian3.fromDegrees(longitude, latitude, PORT_FOCUS_HEIGHT),
+    orientation: {
+      heading: viewer.camera.heading,
+      pitch: -Math.PI / 2,
+      roll: 0,
+    },
+    duration: 0.9,
+  })
+}
+
+function viewerUsable(viewer: CesiumViewer | null | undefined) {
+  try {
+    return !!viewer && !viewer.isDestroyed?.() && !!viewer.scene && !!viewer.camera && !!viewer.entities
+  } catch {
+    return false
+  }
+}
+
+function isFrontSide(viewer: CesiumViewer, position: Cartesian3) {
+  const pointNormal = Cartesian3.normalize(position, new Cartesian3())
+  const cameraNormal = Cartesian3.normalize(viewer.camera.positionWC, new Cartesian3())
+  return Cartesian3.dot(pointNormal, cameraNormal) > FRONT_SIDE_DOT_THRESHOLD
+}
+
 export default function PortLayer() {
-  const { viewer, ready, showPortLabels, selectedEntity, selectEntity } = useCesiumStore()
+  const { viewer, ready, showPorts, showPortLabels, selectedEntity, selectEntity } = useCesiumStore()
   const ports = useCesiumStore((s) => s.ports)
   const portDetails = usePortStore((s) => s.ports)
   const selectPort = usePortStore((s) => s.selectPort)
@@ -55,12 +68,39 @@ export default function PortLayer() {
   const setActiveRightTab = useGlobalStore((s) => s.setActiveRightTab)
   const setRightPanelOpen = useGlobalStore((s) => s.setRightPanelOpen)
   const entityRefs = useRef<Map<string, Entity>>(new Map())
+  const cameraFrameRef = useRef<number | null>(null)
+  const [cameraVersion, setCameraVersion] = useState(0)
+
+  useEffect(() => {
+    if (!viewerUsable(viewer)) return
+    const scheduleRefresh = () => {
+      if (cameraFrameRef.current !== null) return
+      cameraFrameRef.current = window.requestAnimationFrame(() => {
+        cameraFrameRef.current = null
+        setCameraVersion((version) => version + 1)
+      })
+    }
+    const removeChanged = viewer.camera.changed.addEventListener(scheduleRefresh)
+    viewer.camera.moveEnd.addEventListener(scheduleRefresh)
+    scheduleRefresh()
+    return () => {
+      removeChanged()
+      if (viewerUsable(viewer)) viewer.camera.moveEnd.removeEventListener(scheduleRefresh)
+      if (cameraFrameRef.current !== null) window.cancelAnimationFrame(cameraFrameRef.current)
+    }
+  }, [viewer])
 
   // 核心渲染
   useEffect(() => {
-    if (!viewer || !ready || ports.length === 0) return
+    if (!viewerUsable(viewer) || !ready) return
 
     const entities = viewer.entities
+    if (!showPorts) {
+      for (const entity of entityRefs.current.values()) entities.remove(entity)
+      entityRefs.current.clear()
+      return
+    }
+    if (ports.length === 0) return
 
     // 清理废弃实体
     const currentIds = new Set(ports.map((p) => p.id))
@@ -74,38 +114,68 @@ export default function PortLayer() {
     // 创建/更新港口实体
     for (const p of ports) {
       const existing = entityRefs.current.get(p.id)
-      const pos = Cartesian3.fromDegrees(p.longitude, p.latitude, 80000)
+      const pos = Cartesian3.fromDegrees(p.longitude, p.latitude, MARKER_HEIGHT)
+      const frontSide = isFrontSide(viewer, pos)
+      const tetherPositions = [
+        Cartesian3.fromDegrees(p.longitude, p.latitude, MARKER_HEIGHT),
+        Cartesian3.fromDegrees(p.longitude, p.latitude, ROUTE_PLANE_HEIGHT),
+      ]
       const selected = selectedEntity?.type === 'port' && selectedEntity.id === p.id
       const congestionColor = p.congestion >= 1.5
         ? '#ef4444'
         : p.congestion >= 1.2
           ? '#f59e0b'
-          : (REGION_COLORS[p.region] ?? DEFAULT_COLOR)
+          : '#22d3ee'
       const pointSize = selected ? getPointSize(p.vesselsAtBerth) + 3 : getPointSize(p.vesselsAtBerth)
       const pointColor = Color.fromCssColorString(congestionColor).withAlpha(selected ? 0.98 : 0.86)
       const outlineColor = Color.fromCssColorString(selected ? '#fef08a' : '#e5f6ff').withAlpha(selected ? 1 : 0.88)
+      const tetherColor = Color.fromCssColorString(selected ? '#fef08a' : '#7dd3fc').withAlpha(selected ? 0.72 : 0.32)
 
       if (existing) {
+        existing.show = frontSide
         ;(existing.position as any).setValue(pos)
+        if (existing.polyline) {
+          ;(existing.polyline as any).positions = tetherPositions
+          ;(existing.polyline as any).width = selected ? 1.8 : 1
+          ;(existing.polyline as any).material = new PolylineDashMaterialProperty({
+            color: tetherColor,
+            dashLength: selected ? 10 : 8,
+          })
+        }
         if (existing.point) {
           ;(existing.point as any).pixelSize = pointSize
           ;(existing.point as any).color = pointColor
           ;(existing.point as any).outlineColor = outlineColor
           ;(existing.point as any).outlineWidth = selected ? 2 : 1
+          ;(existing.point as any).heightReference = HeightReference.NONE
+          ;(existing.point as any).disableDepthTestDistance = MARKER_NEAR_DEPTH_TEST_DISTANCE
         }
         if (existing.label) {
           ;(existing.label as any).text = showPortLabels ? p.name : ''
           ;(existing.label as any).font = selected ? '12px "Microsoft YaHei", sans-serif' : '10px "Microsoft YaHei", sans-serif'
+          ;(existing.label as any).heightReference = HeightReference.NONE
+          ;(existing.label as any).disableDepthTestDistance = MARKER_NEAR_DEPTH_TEST_DISTANCE
         }
       } else {
         const entity = entities.add({
           id: `port-${p.id}`,
+          show: frontSide,
           position: pos,
+          polyline: {
+            positions: tetherPositions,
+            width: selected ? 1.8 : 1,
+            material: new PolylineDashMaterialProperty({
+              color: tetherColor,
+              dashLength: selected ? 10 : 8,
+            }),
+          },
           point: {
             pixelSize: pointSize,
             color: pointColor,
             outlineColor,
             outlineWidth: selected ? 2 : 1,
+            heightReference: HeightReference.NONE,
+            disableDepthTestDistance: MARKER_NEAR_DEPTH_TEST_DISTANCE,
             scaleByDistance: new NearFarScalar(4.0e6, 1.0, 2.2e7, 0.42),
           },
           label: {
@@ -117,6 +187,8 @@ export default function PortLayer() {
             style: LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: VerticalOrigin.BOTTOM,
             horizontalOrigin: HorizontalOrigin.CENTER,
+            heightReference: HeightReference.NONE,
+            disableDepthTestDistance: MARKER_NEAR_DEPTH_TEST_DISTANCE,
             pixelOffset: new Cartesian2(0, -14),
             backgroundColor: Color.fromCssColorString('#04111d').withAlpha(0.56),
             showBackground: true,
@@ -128,11 +200,11 @@ export default function PortLayer() {
         entityRefs.current.set(p.id, entity)
       }
     }
-  }, [ports, viewer, ready, showPortLabels, selectedEntity])
+  }, [ports, viewer, ready, showPorts, showPortLabels, selectedEntity, cameraVersion])
 
   // 点击拾取
   useEffect(() => {
-    if (!viewer || !ready) return
+    if (!viewerUsable(viewer) || !ready) return
     const handler = new ScreenSpaceEventHandler(viewer.scene.canvas)
     handler.setInputAction((click: any) => {
       const picked = viewer.scene.pick(click.position)
@@ -143,6 +215,8 @@ export default function PortLayer() {
         selectPort(id)
         inspectPort(port)
         inspectVessel(null)
+        const longitude = port?.position.longitude ?? cesiumPort?.longitude
+        const latitude = port?.position.latitude ?? cesiumPort?.latitude
         selectEntity({
           type: 'port',
           id,
@@ -152,11 +226,13 @@ export default function PortLayer() {
             congestion: port?.congestion ?? cesiumPort?.congestion,
             berthUtilization: port?.berthUtilization,
             waitingVessels: port?.waitingVessels,
-            longitude: port?.position.longitude ?? cesiumPort?.longitude,
-            latitude: port?.position.latitude ?? cesiumPort?.latitude,
+            longitude,
+            latitude,
           },
         })
-        viewer.flyTo(picked.id)
+        if (typeof longitude === 'number' && typeof latitude === 'number') {
+          focusOnLocation(viewer, longitude, latitude)
+        }
         setActiveRightTab('details')
         setRightPanelOpen(true)
       }

@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "liner-odyssey"
 version = "0.1.0"
-description = "全要素班轮航运仿真系统"
+description = "Standalone liner-shipping simulation, optimization, and visualization system"
 authors = ["Liner Odyssey Team"]
 license = "MIT"
 packages = [
@@ -30,6 +30,7 @@ geopy = "^2.4.0"
 python-dotenv = "^1.0.0"
 httpx = "^0.27.0"
 orjson = "^3.10.0"
+websockets = "^12.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.0"

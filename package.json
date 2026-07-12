@@ -2,11 +2,11 @@
   "name": "liner-odyssey",
   "version": "0.1.0",
   "private": true,
-  "description": "全要素班轮航运仿真系统 - Monorepo",
+  "description": "Standalone liner-shipping simulation, optimization, and visualization monorepo",
   "scripts": {
     "dev": "pnpm --filter frontend dev",
     "build": "pnpm --filter frontend build",
-    "proto": "bash scripts/gen_proto.sh",
+    "import:wpi": "poetry run python -m liner_odyssey.data.importers.world_port_index",
     "backend": "cd backend && poetry run uvicorn liner_odyssey.api.app:app --reload",
     "test": "pnpm --filter frontend test"
   },

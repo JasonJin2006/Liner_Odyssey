@@ -53,11 +53,14 @@ def world_snapshot(loader: DataLoader) -> dict[str, Any]:
     route = _first_route(loader)
     vessel = _first_vessel(loader)
     regions = sorted({p.region.value for p in loader.ports.values()})
+    ais_ready = bool(loader.ais_overlay and loader.ais_overlay.ready and loader.ais_overlay.matched > 0)
     return {
-        "data_mode": "built_in_sample",
+        "data_mode": "sample_with_wpi_ports_and_ais_file" if ais_ready else "sample_with_wpi_ports",
         "data_freshness": "static_code_seed",
-        "source_note": "当前世界模型由代码内置样例数据加载，不是实时数据库或外部 API。",
+        "source_note": "港口坐标使用 WPI 公开源匹配缓存；船位可由本地 AIS CSV 覆盖；航线、泊位经济参数和吞吐假设仍是样例/估算。",
         "data_sources": [
+            "NGA World Port Index coordinate cache",
+            "data/raw/ais_sample.csv" if ais_ready else "built-in sample vessel positions",
             "backend/liner_odyssey/data/ports.py",
             "backend/liner_odyssey/data/vessels.py",
             "backend/liner_odyssey/data/routes.py",
@@ -69,6 +72,18 @@ def world_snapshot(loader: DataLoader) -> dict[str, Any]:
             "optimization": "真实求解函数 + 小规模样例输入",
             "ml": "统计/规则/物理公式预测 + 合成历史样本",
             "production_ready": False,
+        },
+        "truth_mix": {
+            "port_coordinates": "NGA WPI matched records + terminal display-coordinate overrides",
+            "vessel_positions": "local AIS CSV overlay" if ais_ready else "built-in sample positions",
+            "routes": "built-in sample route rotations and waypoints",
+            "berth_economics": "built-in sample or estimated parameters",
+        },
+        "ais_overlay": {
+            "ready": loader.ais_overlay.ready if loader.ais_overlay else False,
+            "matched": loader.ais_overlay.matched if loader.ais_overlay else 0,
+            "records": loader.ais_overlay.records if loader.ais_overlay else 0,
+            "latest_timestamp": loader.ais_overlay.latest_timestamp if loader.ais_overlay else None,
         },
         "ports": len(loader.ports),
         "routes": len(loader.routes),

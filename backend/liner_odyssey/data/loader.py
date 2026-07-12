@@ -1,7 +1,11 @@
 """数据加载器 - 统一的数据加载接口"""
 
+from copy import deepcopy
 from typing import Optional
 
+from ..config import settings
+from ..config.data_paths import DataPaths
+from .ais_file import AISOverlayReport, apply_ais_csv
 from .ports import load_default_ports, load_default_ports_dict
 from .vessels import load_default_vessels, load_default_vessels_dict
 from .routes import load_default_routes, load_default_routes_dict
@@ -19,13 +23,18 @@ class DataLoader:
     def __init__(self):
         self._ports: dict[str, Port] = {}
         self._vessels: dict[str, Vessel] = {}
+        self._ais_vessels: dict[str, Vessel] = {}
         self._routes: dict[str, Route] = {}
+        self._ais_overlay: AISOverlayReport | None = None
 
     def load_default(self):
         """加载所有默认数据集"""
         self._ports = load_default_ports_dict()
         self._vessels = load_default_vessels_dict()
         self._routes = load_default_routes_dict()
+        paths = DataPaths(settings.DATA_DIR)
+        self._ais_vessels = deepcopy(self._vessels)
+        self._ais_overlay = apply_ais_csv(self._ais_vessels, paths.raw / DataPaths.AIS_DATA)
 
     @property
     def ports(self) -> dict[str, Port]:
@@ -36,8 +45,16 @@ class DataLoader:
         return self._vessels
 
     @property
+    def ais_vessels(self) -> dict[str, Vessel]:
+        return self._ais_vessels
+
+    @property
     def routes(self) -> dict[str, Route]:
         return self._routes
+
+    @property
+    def ais_overlay(self) -> AISOverlayReport | None:
+        return self._ais_overlay
 
     def get_port(self, code: str) -> Optional[Port]:
         return self._ports.get(code)
