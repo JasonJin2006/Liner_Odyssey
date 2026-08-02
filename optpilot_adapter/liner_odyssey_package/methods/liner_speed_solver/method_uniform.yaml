@@ -1,0 +1,23 @@
+apiVersion: optpilot.io/v1
+config: method
+id: liner-uniform-speed-baseline-v1
+description: Emit a uniform 18-knot speed plan for every leg.
+tags: [liner-shipping, speed-optimization, baseline, no-api]
+
+entrypoint:
+  python: method:UniformSpeedBaselineMethod
+  pythonPath:
+    - .
+    - ../../../../backend
+  protocol: batch
+
+settings:
+  batchSize: 1
+  speedKnots: 18.0
+
+accepts:
+  formats: [parameters]
+  requires:
+    context: [methodContext.references]
+    capabilities: [independent_candidate_scoring, full_leg_speed_solution]
+

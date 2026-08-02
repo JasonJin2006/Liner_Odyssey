@@ -1,0 +1,12 @@
+{
+  "id": "ae1-speed-plan-v1",
+  "route_id": "AE1",
+  "vessel_imo": "9839430",
+  "fuel_price_per_ton": 600.0,
+  "carbon_price_per_ton": 90.0,
+  "co2_tons_per_ton_fuel": 3.114,
+  "time_value_per_hour": 2500.0,
+  "delay_penalty_per_hour": 12000.0,
+  "total_available_hours": 770.0
+}
+

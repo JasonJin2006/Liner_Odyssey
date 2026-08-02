@@ -1,0 +1,51 @@
+apiVersion: optpilot.io/v1
+config: environment
+id: liner-leg-speed-plan-ae1-v1
+description: Independently validate and score complete per-leg speed plans on Liner Odyssey route AE1.
+tags: [liner-shipping, speed-optimization, solution-candidate, parameters]
+
+evaluator:
+  python: evaluator:evaluate
+  pythonPath:
+    - .
+    - ../../../../backend
+  timeoutSeconds: 60
+  settings:
+    case_path: case_ae1.json
+
+candidate:
+  format: parameters
+  description: A complete ordered speed assignment for every AE1 leg.
+  parameters:
+    schema:
+      leg_speeds:
+        valueType: array
+        minItems: 7
+        maxItems: 7
+        items:
+          valueType: float
+          min: 12.0
+          max: 24.0
+          unit: knots
+
+methodContext:
+  references:
+    - name: ae1_speed_case
+      path: case_ae1.json
+      type: liner_speed_case
+      description: Read-only route, vessel, price, and schedule inputs needed by speed-plan solvers.
+      mimeType: application/json
+
+metrics:
+  source: return
+  keys: [total_cost, fuel_cost, carbon_cost, time_cost, delay_penalty, fuel_consumption_tons, co2_emissions, total_transit_hours, late_hours, average_speed_knots, feasible]
+
+outputFiles:
+  - liner_leg_speed_plan.json
+
+capabilities:
+  - id: independent_candidate_scoring
+    description: The environment recomputes the objective instead of trusting the solver result.
+  - id: full_leg_speed_solution
+    description: The method must submit one ordered speed for every route leg.
+
