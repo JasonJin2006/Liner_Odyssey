@@ -1,0 +1,29 @@
+apiVersion: optpilot.io/v1
+config: study
+name: liner-service-cycle-stress-profit-search
+description: Maximize profit under environment-owned high-carbon disruption stress cases.
+tags: [liner-shipping, stress-test, optimizer, no-api]
+
+environmentConfig: ../environments/service_cycle/environment_stress_cases.yaml
+methodConfig: ../methods/adaptive_parameter_search/method.yaml
+
+objective:
+  metric: reliability_adjusted_profit
+  direction: maximize
+  aggregation: mean
+  secondaryMetrics: [profit, total_cost, reliability_shortfall_pct, co2_emissions, on_time_rate, served_teu, feasible]
+
+budget:
+  maxTrials: 16
+  maxFailures: 2
+
+execution:
+  parallelism: 4
+  timeoutSeconds: 60
+
+evidence:
+  level: full
+  outputFileStorage: copy
+
+reproducibility:
+  seed: 20260802

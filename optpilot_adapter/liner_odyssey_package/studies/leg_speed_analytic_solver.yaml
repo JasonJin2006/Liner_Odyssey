@@ -1,0 +1,28 @@
+apiVersion: optpilot.io/v1
+config: study
+name: liner-leg-speed-analytic-solver
+description: Let the original Liner solver propose a speed plan, then independently score it in the environment.
+tags: [liner-shipping, speed-optimization, existing-solver]
+
+environmentConfig: ../environments/leg_speed_plan/environment.yaml
+methodConfig: ../methods/liner_speed_solver/method_analytic.yaml
+
+objective:
+  metric: total_cost
+  direction: minimize
+  secondaryMetrics: [fuel_consumption_tons, co2_emissions, total_transit_hours, late_hours, feasible]
+
+budget:
+  maxTrials: 1
+
+execution:
+  parallelism: 1
+  timeoutSeconds: 60
+
+evidence:
+  level: full
+  outputFileStorage: copy
+
+reproducibility:
+  seed: 20260802
+

@@ -1,0 +1,29 @@
+apiVersion: optpilot.io/v1
+config: study
+name: liner-service-cycle-cost-search
+description: Search controllable service-cycle decisions while preserving raw reliability, emissions, and profit evidence.
+tags: [liner-shipping, optimizer, parameters, no-api]
+
+environmentConfig: ../environments/service_cycle/environment_balanced_cases.yaml
+methodConfig: ../methods/adaptive_parameter_search/method.yaml
+
+objective:
+  metric: reliability_adjusted_cost
+  direction: minimize
+  aggregation: mean
+  secondaryMetrics: [total_cost, profit, reliability_shortfall_pct, co2_emissions, on_time_rate, served_teu, feasible]
+
+budget:
+  maxTrials: 16
+  maxFailures: 2
+
+execution:
+  parallelism: 4
+  timeoutSeconds: 60
+
+evidence:
+  level: full
+  outputFileStorage: copy
+
+reproducibility:
+  seed: 20260802

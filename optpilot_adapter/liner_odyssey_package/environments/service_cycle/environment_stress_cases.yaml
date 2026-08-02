@@ -1,0 +1,83 @@
+apiVersion: optpilot.io/v1
+config: environment
+id: liner-service-cycle-stress-cases-v1
+description: Stress-test Liner Odyssey operating decisions under canal closure, congestion, and high carbon prices.
+tags: [liner-shipping, simulation-optimization, stress-test, parameters]
+
+evaluator:
+  python: evaluator:evaluate
+  pythonPath:
+    - .
+    - ../../../../backend
+  timeoutSeconds: 60
+  settings:
+    route_id: AE1
+    vessel_imo: "9839430"
+    fuel_price_per_ton: 850.0
+    carbon_price_per_ton: 180.0
+    freight_rate_per_teu: 1400.0
+    port_stay_hours_per_call: 14.4
+    port_call_cost: 40000.0
+    handling_cost_per_teu: 70.0
+    delay_penalty_per_hour: 7500.0
+    reliability_target: 0.92
+    reliability_shortfall_penalty_per_pct: 750000.0
+    cases:
+      - id: canal-closure
+        weight: 0.60
+        congestion_multiplier: 1.35
+        demand_growth_pct: 10.0
+        disruption_type: canal_closure
+        disruption_severity: 0.75
+      - id: severe-weather
+        weight: 0.40
+        congestion_multiplier: 1.25
+        demand_growth_pct: 5.0
+        disruption_type: severe_weather
+        disruption_severity: 0.80
+
+candidate:
+  format: parameters
+  description: Controllable service-cycle decisions evaluated under stress cases.
+  parameters:
+    schema:
+      speed_knots:
+        valueType: float
+        min: 12.0
+        max: 24.0
+        default: 18.0
+        unit: knots
+      schedule_buffer_hours:
+        valueType: float
+        min: 0.0
+        max: 120.0
+        default: 72.0
+        unit: hours
+      capacity_commitment_ratio:
+        valueType: float
+        min: 0.50
+        max: 0.98
+        default: 0.80
+      recovery_speed_increment_knots:
+        valueType: float
+        min: 0.0
+        max: 3.0
+        default: 1.5
+        unit: knots
+
+metrics:
+  source: return
+  keys: [total_cost, profit, reliability_adjusted_cost, reliability_adjusted_profit, reliability_shortfall_pct, co2_emissions, on_time_rate, transit_days, served_teu, fuel_consumption_tons, operating_speed_knots, residual_delay_hours, feasible]
+
+records:
+  - name: service_cycle_cases
+    source: jsonl
+    path: liner_service_cycle_cases.jsonl
+
+outputFiles:
+  - liner_service_cycle_metrics.json
+  - liner_service_cycle_cases.jsonl
+
+capabilities:
+  - id: independent_candidate_scoring
+    description: Candidate metrics are independently recomputed by the environment.
